@@ -1,0 +1,476 @@
+import { t } from '../i18n/index.js';
+import { contrastTextForHex, escapeHtml, formatEur, pickCorridorTitle } from './helpers.js';
+import { renderExternalArrowSvg, renderSnowflakeSvg, renderSparkleSvg, renderWinterBusTrack } from './illustrations.js';
+
+export const JUDU_SCHEMA_URL =
+  'https://judu.lt/viesojo-transporto-keleiviams/marsrutu-tvarkarasciai/viesojo-transporto-schema/';
+
+const QUICK_ROUTES = [
+  { label: 'Nemenčinėlė → Vilnius', from: 'Nemenčinėlė', fromId: 'stop:53_V0109', to: 'Vilnius' },
+  { label: 'Nemenčinė → Vilnius', from: 'Nemenčinė', fromId: '', to: 'Vilnius' },
+  { label: 'Rudamina → Vilnius', from: 'Rudamina', fromId: '', to: 'Vilnius' },
+  { label: 'Maišiagala → Vilnius', from: 'Maišiagala', fromId: '', to: 'Vilnius' },
+  { label: 'Riešė → Vilnius', from: 'Riešė', fromId: '', to: 'Vilnius' },
+];
+
+/** Build visible FAQ pairs used both in HTML AnswerCapsule and FAQPage JSON-LD. */
+export function buildPlannerFaq(lang, tariffRule = null) {
+  const rate = tariffRule ? Number(tariffRule.rate_per_km_eur).toFixed(2) : '0.09';
+  const minSub = tariffRule ? Number(tariffRule.min_suburban_eur).toFixed(2) : '1.00';
+  const cityFlat = tariffRule ? Number(tariffRule.city_flat_eur).toFixed(2) : '1.00';
+
+  return [
+    {
+      q: t(lang, 'planner.headline'),
+      a: `${t(lang, 'planner.subtitle')} ${t(lang, 'planner.addressHint')}`,
+    },
+    {
+      q: `${t(lang, 'planner.estimatedFare')} — ${t(lang, 'info.t3410Title')}`,
+      a: `${rate} € / km (${t(lang, 'info.tariffHeaders.minSuburban')}: ${minSub} €, ${t(lang, 'info.tariffHeaders.cityFlat')}: ${cityFlat} €). ${t(lang, 'planner.halfFare')} / ${t(lang, 'planner.discount80')} / ${t(lang, 'planner.studentFare')}.`,
+    },
+    {
+      q: t(lang, 'lostFound.title'),
+      a: `${t(lang, 'lostFound.honestDriverNote')} ${t(lang, 'info.dispatchHeading')}: +370 5 237 1837 (${t(lang, 'info.dispatchHours')}). ${t(lang, 'info.officeHeading')}: +370 5 238 1047 (${t(lang, 'info.officeHours')}).`,
+    },
+  ];
+}
+
+export function buildPlannerFaqSchema(lang, tariffRule = null) {
+  const faqs = buildPlannerFaq(lang, tariffRule);
+  return {
+    '@type': 'FAQPage',
+    mainEntity: faqs.map((item) => ({
+      '@type': 'Question',
+      name: item.q,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: item.a,
+      },
+    })),
+  };
+}
+
+function renderItineraryCard(lang, itin, index) {
+  const busLegs = itin.legs.filter((l) => l.mode === 'bus');
+  const routeBadges = busLegs
+    .map((l) => {
+      const bg = /^[0-9a-fA-F]{6}$/.test(String(l.routeColor || '')) ? `#${l.routeColor}` : '#0E4D44';
+      const fg = contrastTextForHex(bg);
+      return `<span class="route-pill" style="background:${escapeHtml(bg)};color:${escapeHtml(fg)}">${escapeHtml(l.routeShortName)}</span>`;
+    })
+    .join('<span class="route-arrow" aria-hidden="true">→</span>');
+
+  const transferBadge =
+    itin.transfers === 0
+      ? `<span class="badge badge--direct">${escapeHtml(t(lang, 'planner.directBadge'))}</span>`
+      : `<span class="badge badge--transfer">${escapeHtml(t(lang, 'planner.transfersBadge', { count: itin.transfers }))}</span>`;
+  const cityConnectorCardBadge = itin.includesCityConnector
+    ? `<span class="badge badge--city-connector">${escapeHtml(t(lang, 'planner.cityConnectorBadge'))}</span>`
+    : '';
+
+  const inlineAlertsHtml =
+    (itin.alerts && itin.alerts.length > 0) || (itin.overrides && itin.overrides.length > 0)
+      ? `<div class="itinerary-alerts">
+          ${(itin.alerts || [])
+            .map(
+              (a) =>
+                `<a class="inline-alert-chip inline-alert-chip--${escapeHtml(a.severity || 'info')}" href="/${escapeHtml(lang)}/alerts">${escapeHtml(t(lang, 'planner.inlineAlertTitle'))}: ${escapeHtml((a.translations?.[lang]?.title) || a.titleLt)}</a>`,
+            )
+            .join('')}
+          ${(itin.overrides || [])
+            .map(
+              (o) =>
+                `<span class="inline-alert-chip inline-alert-chip--schedule_change">${escapeHtml(t(lang, 'routes.overrideNotice'))}: ${escapeHtml((o.noteTranslations?.[lang]) || o.noteLt)}</span>`,
+            )
+            .join('')}
+        </div>`
+      : '';
+
+  const legsHtml = itin.legs
+    .map((leg) => {
+      if (leg.mode === 'walk') {
+        const meters = Math.round((leg.distanceKm || 0) * 1000);
+        return `<li class="leg-item leg-item--walk">
+          <span class="leg-time tabular-nums">${escapeHtml(leg.departureHm)}–${escapeHtml(leg.arrivalHm)}</span>
+          <span class="leg-desc">${escapeHtml(t(lang, 'planner.walkLeg', { minutes: leg.durationMin, meters }))}: ${escapeHtml(leg.fromName)} → ${escapeHtml(leg.toName)}</span>
+        </li>`;
+      }
+      if (leg.mode === 'transfer') {
+        const meters = Math.round((leg.distanceKm || 0) * 1000);
+        const guidance =
+          leg.fromName === leg.toName && Number(leg.distanceKm || 0) < 0.04
+            ? t(lang, 'planner.transferSameStopGuidance', { from: leg.fromName, minutes: leg.durationMin })
+            : t(lang, 'planner.transferGuidance', {
+                from: leg.fromName,
+                to: leg.toName,
+                meters,
+                minutes: leg.durationMin,
+              });
+        return `<li class="leg-item leg-item--transfer">
+          <span class="leg-time tabular-nums">${escapeHtml(leg.departureHm)}–${escapeHtml(leg.arrivalHm)}</span>
+          <span class="leg-desc">${escapeHtml(t(lang, 'planner.transferLabel'))}: ${escapeHtml(leg.fromName)} → ${escapeHtml(leg.toName)} (${escapeHtml(leg.durationMin)} ${escapeHtml(t(lang, 'planner.minsUnit'))})</span>
+          <p class="leg-guidance">${escapeHtml(guidance)}</p>
+        </li>`;
+      }
+      if (leg.mode === 'stopover') {
+        return `<li class="leg-item leg-item--stopover">
+          <span class="leg-time tabular-nums">${escapeHtml(leg.departureHm)}–${escapeHtml(leg.arrivalHm)}</span>
+          <span class="leg-desc">${escapeHtml(t(lang, 'planner.stopoverAt', { stop: leg.placeName, minutes: leg.durationMin }))}</span>
+        </li>`;
+      }
+      const bg = /^[0-9a-fA-F]{6}$/.test(String(leg.routeColor || '')) ? `#${leg.routeColor}` : '#0E4D44';
+      const fg = contrastTextForHex(bg);
+      const rideLabel =
+        leg.vehicleKind === 'trolleybus'
+          ? t(lang, 'planner.rideTrolleybusLeg', { route: leg.routeShortName })
+          : t(lang, 'planner.rideLeg', { route: leg.routeShortName });
+      const stopsCountLeg = Math.max(1, (Array.isArray(leg.stops) ? leg.stops.length : 2) - 1);
+      const boardText = t(lang, 'planner.boardGuidance', {
+        from: leg.fromName,
+        headsign: leg.headsign || leg.toName,
+        stops: stopsCountLeg,
+        to: leg.toName,
+      });
+      const stopsDetails =
+        Array.isArray(leg.stops) && leg.stops.length > 0
+          ? `<details class="leg-stops">
+              <summary>${escapeHtml(t(lang, 'planner.stopsCount', { count: leg.stops.length }))}</summary>
+              <ol class="leg-stops__list">
+                ${leg.stops
+                  .map(
+                    (s) =>
+                      `<li><a href="/${escapeHtml(lang)}/stop/${encodeURIComponent(s.stopId)}">${escapeHtml(s.stopName)}</a> <span class="tabular-nums">${escapeHtml(s.departureHm)}</span></li>`,
+                  )
+                  .join('')}
+              </ol>
+            </details>`
+          : '';
+      return `<li class="leg-item leg-item--bus">
+        <div class="leg-bus-head">
+          <span class="leg-time tabular-nums">${escapeHtml(leg.departureHm)}–${escapeHtml(leg.arrivalHm)}</span>
+          <a class="route-pill" style="background:${escapeHtml(bg)};color:${escapeHtml(fg)}" href="/${escapeHtml(lang)}/route/${encodeURIComponent(leg.routeId)}">${escapeHtml(rideLabel)}</a>
+          ${leg.isCityConnector ? `<span class="badge badge--city-connector">${escapeHtml(t(lang, 'planner.cityConnectorBadge'))}</span>` : ''}
+          <span class="leg-headsign">${escapeHtml(leg.headsign || leg.routeLongName)}</span>
+        </div>
+        <p class="leg-guidance">${escapeHtml(boardText)}</p>
+        <div class="leg-endpoints">
+          <a href="/${escapeHtml(lang)}/stop/${encodeURIComponent(leg.fromStopId)}">${escapeHtml(leg.fromName)}</a>
+          <span aria-hidden="true">→</span>
+          <a href="/${escapeHtml(lang)}/stop/${encodeURIComponent(leg.toStopId)}">${escapeHtml(leg.toName)}</a>
+        </div>
+        ${stopsDetails}
+      </li>`;
+    })
+    .join('');
+
+  const juduGuidanceHtml = itin.includesCityConnector
+    ? `<div class="judu-guidance-box">
+        <p class="judu-guidance-box__text">${escapeHtml(t(lang, 'planner.juduGuidanceHint'))}</p>
+        <a class="judu-schema-link" href="${escapeHtml(JUDU_SCHEMA_URL)}" target="_blank" rel="noopener noreferrer">
+          <span>${escapeHtml(t(lang, 'planner.juduSchemaLink'))}</span>${renderExternalArrowSvg()}
+        </a>
+      </div>`
+    : '';
+
+  return `<article class="card itinerary-card" data-itinerary-index="${index}">
+    <header class="itinerary-card__header">
+      <div class="itinerary-card__times tabular-nums">
+        <strong>${escapeHtml(itin.departureHm)}</strong>
+        <span aria-hidden="true">→</span>
+        <strong>${escapeHtml(itin.arrivalHm)}</strong>
+        <span class="itinerary-card__duration">(${escapeHtml(itin.durationMin)} ${escapeHtml(t(lang, 'planner.minsUnit'))})</span>
+      </div>
+      <div class="itinerary-card__badges">
+        ${transferBadge}
+        ${cityConnectorCardBadge}
+        <span class="itinerary-card__dist tabular-nums">${escapeHtml(itin.distanceKm)} km</span>
+      </div>
+    </header>
+
+    <div class="itinerary-card__routes">${routeBadges}</div>
+    ${inlineAlertsHtml}
+
+    <ol class="leg-list">${legsHtml}</ol>
+    ${juduGuidanceHtml}
+
+    <footer class="itinerary-card__footer">
+      <div class="fare-strip tabular-nums" aria-label="${escapeHtml(t(lang, 'planner.estimatedFare'))}">
+        <span><strong>${escapeHtml(t(lang, 'planner.fullFare'))}:</strong> ${escapeHtml(formatEur(itin.fare?.full))}</span>
+        <span>${escapeHtml(t(lang, 'planner.halfFare'))}: ${escapeHtml(formatEur(itin.fare?.discount50))}</span>
+        <span>${escapeHtml(t(lang, 'planner.discount80'))}: ${escapeHtml(formatEur(itin.fare?.discount80))}</span>
+        <span>${escapeHtml(t(lang, 'planner.studentFare'))}: ${escapeHtml(formatEur(itin.fare?.student))}</span>
+        ${itin.includesCityConnector ? `<p class="fare-note">${escapeHtml(t(lang, 'planner.vrapFareOnlyNote'))}</p>` : ''}
+      </div>
+      <button type="button" class="btn btn--secondary btn--sm js-show-itinerary-map" data-itinerary-index="${index}">
+        ${escapeHtml(t(lang, 'routes.viewOnMap'))}
+      </button>
+    </footer>
+  </article>`;
+}
+
+export function renderPlannerPage({
+  lang,
+  query = {},
+  now,
+  planResult = null,
+  resolvedFrom = null,
+  resolvedTo = null,
+  corridors = [],
+  tariffRule = null,
+}) {
+  const fromVal = resolvedFrom?.label || planResult?.from?.label || query.from || '';
+  const toVal = resolvedTo?.label || planResult?.to?.label || query.to || '';
+  const fromIdVal = query.fromId || resolvedFrom?.id || planResult?.from?.id || (/^(?:stop|rc|hub):/.test(String(query.from || '')) ? query.from : '');
+  const toIdVal = query.toId || resolvedTo?.id || planResult?.to?.id || (/^(?:stop|rc|hub):/.test(String(query.to || '')) ? query.to : '');
+  const modeVal = query.mode === 'arrive_by' ? 'arrive_by' : 'depart_at';
+  const dateVal = query.date || now.dateStr;
+  const timeVal = query.timeHm || now.timeHm;
+  const viaList = Array.isArray(query.via) ? query.via.slice(0, 3) : [];
+  const faqs = buildPlannerFaq(lang, tariffRule);
+  const hasItineraries = Boolean(planResult?.ok && Array.isArray(planResult.itineraries) && planResult.itineraries.length > 0);
+
+  const viaRowsHtml = viaList
+    .map(
+      (v, idx) => `<div class="via-row" data-via-index="${idx}">
+        <div class="field-group field-group--grow">
+          <label class="field-label" for="via-input-${idx}">${escapeHtml(t(lang, 'planner.viaLabel'))} ${idx + 1}</label>
+          <div class="autocomplete-wrap">
+            <input id="via-input-${idx}" class="input js-place-input" type="text" name="via" value="${escapeHtml(v.query || '')}" placeholder="${escapeHtml(t(lang, 'planner.fromPlaceholder'))}" autocomplete="off">
+            <div class="autocomplete-list" role="listbox" hidden></div>
+          </div>
+        </div>
+        <div class="field-group field-group--stopover">
+          <label class="field-label" for="via-stopover-${idx}">${escapeHtml(t(lang, 'planner.stopoverLabel'))}</label>
+          <select id="via-stopover-${idx}" class="input" name="viaStopover">
+            ${[0, 15, 30, 60]
+              .map(
+                (m) =>
+                  `<option value="${m}"${Number(v.stopoverMin) === m ? ' selected' : ''}>${m} ${escapeHtml(t(lang, 'planner.minsUnit'))}</option>`,
+              )
+              .join('')}
+          </select>
+        </div>
+        <button type="button" class="btn btn--ghost btn--icon js-remove-via" aria-label="${escapeHtml(t(lang, 'planner.removeVia'))}">×</button>
+      </div>`,
+    )
+    .join('');
+
+  let resultsSectionHtml = '';
+  if (planResult) {
+    if (!planResult.ok || !planResult.itineraries || planResult.itineraries.length === 0) {
+      resultsSectionHtml = `<section class="section" id="planner-results" aria-live="polite">
+        <div class="card empty-state">
+          <h2>${escapeHtml(t(lang, 'planner.noRoutesTitle'))}</h2>
+          <p>${escapeHtml(t(lang, 'planner.noRoutesHint'))}</p>
+        </div>
+      </section>`;
+    } else {
+      const isFallback = Boolean(planResult.fallbackApplied);
+      const isTomorrow = Number(planResult.fallbackDaysAhead) === 1;
+      const fallbackVars = {
+        date: planResult.date || '',
+        requestedDate: planResult.requestedDate || '',
+        requestedTime: planResult.requestedTimeHm || '',
+      };
+      const fallbackBannerHtml = isFallback
+        ? `<div class="card fallback-date-banner" role="status">
+          <div class="fallback-date-banner__head">
+            <span class="fallback-date-banner__badge">${escapeHtml(t(lang, isTomorrow ? 'planner.nextDayTomorrowTitle' : 'planner.nextDayFutureTitle', fallbackVars))}</span>
+          </div>
+          <p class="fallback-date-banner__body">${escapeHtml(t(lang, isTomorrow ? 'planner.nextDayTomorrowBody' : 'planner.nextDayFutureBody', fallbackVars))}</p>
+        </div>`
+        : '';
+      const datePrefix = isFallback && planResult.date ? `${planResult.date} · ` : '';
+      resultsSectionHtml = `<section class="section" id="planner-results" aria-live="polite">
+        <div class="section-head">
+          <h2>${escapeHtml(t(lang, 'planner.resultsHeading'))}</h2>
+          <span class="tabular-nums">${escapeHtml(`${datePrefix}${planResult.from?.label || fromVal} → ${planResult.to?.label || toVal}`)}</span>
+        </div>
+        ${fallbackBannerHtml}
+        <div class="itinerary-list">
+          ${planResult.itineraries.map((it, idx) => renderItineraryCard(lang, it, idx)).join('')}
+        </div>
+      </section>`;
+    }
+  } else {
+    resultsSectionHtml = '<section class="section" id="planner-results" aria-live="polite" hidden></section>';
+  }
+
+  return `
+  <section class="hero-planner">
+    <canvas id="winter-snow-canvas" class="winter-snow-canvas" aria-hidden="true"></canvas>
+    <div class="container hero-planner__container">
+      <div class="hero-stage">
+        <div class="hero-planner__intro">
+          <div class="hero-season-row">
+            <span class="winter-badge">${renderSnowflakeSvg()}<span>${escapeHtml(t(lang, 'planner.winterSeasonBadge'))}</span></span>
+            <button type="button" id="snow-toggle-btn" class="snow-toggle-btn" aria-pressed="true" aria-label="${escapeHtml(t(lang, 'planner.snowToggleAria'))}">
+              ${renderSnowflakeSvg()}<span>${escapeHtml(t(lang, 'planner.snowToggleOn'))}</span>
+            </button>
+          </div>
+          <h1>${escapeHtml(t(lang, 'planner.headline'))}</h1>
+          <p class="hero-planner__sub">${escapeHtml(t(lang, 'planner.subtitle'))}</p>
+        </div>
+        <div class="hero-art-card">
+          <img src="/assets/winter-bus-hero.webp" alt="${escapeHtml(t(lang, 'planner.heroArtAlt'))}" width="960" height="536" loading="eager">
+        </div>
+      </div>
+
+      <form class="card planner-form" id="planner-form" action="/${escapeHtml(lang)}/" method="get">
+        <div class="planner-endpoints">
+          <div class="field-group field-group--grow">
+            <label class="field-label" for="from-input">${escapeHtml(t(lang, 'planner.fromLabel'))}</label>
+            <div class="autocomplete-wrap">
+              <input id="from-input" class="input js-place-input" type="text" name="from" value="${escapeHtml(fromVal)}" placeholder="${escapeHtml(t(lang, 'planner.fromPlaceholder'))}" autocomplete="off" required>
+              <input type="hidden" id="from-id" name="fromId" value="${escapeHtml(fromIdVal)}">
+              <div class="autocomplete-list" role="listbox" hidden></div>
+            </div>
+          </div>
+
+          <button type="button" id="swap-stops-btn" class="btn btn--secondary btn--swap" aria-label="${escapeHtml(t(lang, 'planner.swapStops'))}" title="${escapeHtml(t(lang, 'planner.swapStops'))}">⇅</button>
+
+          <div class="field-group field-group--grow">
+            <label class="field-label" for="to-input">${escapeHtml(t(lang, 'planner.toLabel'))}</label>
+            <div class="autocomplete-wrap">
+              <input id="to-input" class="input js-place-input" type="text" name="to" value="${escapeHtml(toVal)}" placeholder="${escapeHtml(t(lang, 'planner.toPlaceholder'))}" autocomplete="off" required>
+              <input type="hidden" id="to-id" name="toId" value="${escapeHtml(toIdVal)}">
+              <div class="autocomplete-list" role="listbox" hidden></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="via-container" class="via-container">${viaRowsHtml}</div>
+
+        <div class="planner-controls">
+          <button type="button" id="add-via-btn" class="btn btn--ghost btn--sm"${viaList.length >= 3 ? ' disabled' : ''}>+ ${escapeHtml(t(lang, 'planner.addVia'))}</button>
+
+          <div class="mode-pills" role="radiogroup" aria-label="${escapeHtml(t(lang, 'planner.timeLabel'))}">
+            <label class="mode-pill">
+              <input type="radio" name="mode" value="depart_at"${modeVal === 'depart_at' ? ' checked' : ''}>
+              <span>${escapeHtml(t(lang, 'planner.leaveAt'))}</span>
+            </label>
+            <label class="mode-pill">
+              <input type="radio" name="mode" value="arrive_by"${modeVal === 'arrive_by' ? ' checked' : ''}>
+              <span>${escapeHtml(t(lang, 'planner.arriveBy'))}</span>
+            </label>
+          </div>
+
+          <div class="datetime-group">
+            <label class="sr-only" for="plan-date">${escapeHtml(t(lang, 'planner.dateLabel'))}</label>
+            <input id="plan-date" class="input input--compact tabular-nums" type="date" name="date" value="${escapeHtml(dateVal)}">
+            <label class="sr-only" for="plan-time">${escapeHtml(t(lang, 'planner.timeLabel'))}</label>
+            <input id="plan-time" class="input input--compact tabular-nums" type="time" name="timeHm" value="${escapeHtml(timeVal)}">
+            <button type="button" id="now-btn" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.nowBtn'))}</button>
+          </div>
+        </div>
+
+        <div class="planner-actions">
+          <button type="submit" class="btn btn--primary btn--lg">${escapeHtml(t(lang, 'planner.searchBtn'))}</button>
+          <a href="/${escapeHtml(lang)}/" id="clear-plan-btn" class="btn btn--ghost">${escapeHtml(t(lang, 'planner.clearBtn'))}</a>
+          <button type="button" id="toggle-map-btn" class="btn btn--secondary" aria-expanded="${hasItineraries ? 'true' : 'false'}" aria-controls="planner-map-shell">
+            ${escapeHtml(t(lang, hasItineraries ? 'planner.mapToggleHide' : 'planner.mapToggleShow'))}
+          </button>
+        </div>
+
+        <div class="quick-routes" aria-label="${escapeHtml(t(lang, 'planner.popularTripsLabel'))}">
+          <span class="quick-routes__label">${escapeHtml(t(lang, 'planner.popularTripsLabel'))}:</span>
+          ${QUICK_ROUTES.map(
+            (q) =>
+              `<button type="button" class="quick-route-chip js-quick-route" data-quick-from="${escapeHtml(q.from)}" data-quick-from-id="${escapeHtml(q.fromId)}" data-quick-to="${escapeHtml(q.to)}">${escapeHtml(q.label)}</button>`,
+          ).join('')}
+        </div>
+
+        <div id="recent-searches-bar" class="recent-searches" hidden></div>
+
+        <p class="planner-hint">${escapeHtml(t(lang, 'planner.addressHint'))}</p>
+      </form>
+    </div>
+  </section>
+
+  <div class="container">
+    <section id="planner-map-shell" class="card map-shell"${hasItineraries ? '' : ' hidden'}>
+      <div class="map-shell__bar">
+        <div>
+          <strong>${escapeHtml(t(lang, 'planner.mapRouteHeading'))}</strong>
+          <p id="map-route-summary" class="map-route-summary"></p>
+        </div>
+        <div class="map-shell__actions">
+          <a class="btn btn--ghost btn--sm" href="${escapeHtml(JUDU_SCHEMA_URL)}" target="_blank" rel="noopener noreferrer">
+            <span>${escapeHtml(t(lang, 'planner.juduSchemaLink'))}</span>${renderExternalArrowSvg()}
+          </a>
+          <button type="button" id="hide-map-btn" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.mapToggleHide'))}</button>
+        </div>
+      </div>
+      <div id="map-option-switcher" class="map-option-switcher" hidden></div>
+      <div id="planner-map" class="map-canvas" role="region" aria-label="${escapeHtml(t(lang, 'planner.mapRouteHeading'))}"></div>
+      <div class="map-legend">
+        <span class="map-legend__item"><span class="map-legend__dot map-legend__dot--vrap" aria-hidden="true"></span>${escapeHtml(t(lang, 'planner.mapLegendVrap'))}</span>
+        <span class="map-legend__item"><span class="map-legend__dot map-legend__dot--city" aria-hidden="true"></span>${escapeHtml(t(lang, 'planner.mapLegendCityBus'))}</span>
+        <span class="map-legend__item"><span class="map-legend__dot map-legend__dot--trolleybus" aria-hidden="true"></span>${escapeHtml(t(lang, 'planner.mapLegendTrolleybus'))}</span>
+        <span class="map-legend__item"><span class="map-legend__line--walk" aria-hidden="true"></span>${escapeHtml(t(lang, 'planner.mapLegendWalk'))}</span>
+      </div>
+      <p class="muted-note map-shell__meta">${escapeHtml(t(lang, 'planner.mapAttributionNote'))}</p>
+    </section>
+
+    ${resultsSectionHtml}
+
+    ${renderWinterBusTrack({
+      greeting: t(lang, 'planner.busTrackGreeting'),
+      buttonAria: t(lang, 'planner.busTrackBtnAria'),
+    })}
+
+    <section class="section">
+      <div class="section-head">
+        <h2>${escapeHtml(t(lang, 'routes.corridorsHeading'))}</h2>
+        <a href="/${escapeHtml(lang)}/routes" class="text-link">${escapeHtml(t(lang, 'routes.allRoutesHeading'))} →</a>
+      </div>
+      <div class="corridor-grid">
+        ${corridors
+          .map((c) => {
+            let routeNums = [];
+            try {
+              routeNums = JSON.parse(c.route_numbers_json || '[]');
+            } catch {
+              routeNums = [];
+            }
+            return `<a class="card corridor-card" href="/${escapeHtml(lang)}/routes?corridor=${encodeURIComponent(c.slug)}">
+              <div class="corridor-card__top">
+                <h3>${escapeHtml(pickCorridorTitle(c, lang))}</h3>
+                <span class="badge badge--direct tabular-nums">${escapeHtml(routeNums.length)}</span>
+              </div>
+              <p class="corridor-card__nums tabular-nums">${escapeHtml(routeNums.slice(0, 8).join(', '))}</p>
+            </a>`;
+          })
+          .join('')}
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="card ai-promo-card">
+        <div class="ai-promo-card__copy">
+          <span class="winter-badge">${renderSparkleSvg()}<span>${escapeHtml(t(lang, 'ai.badge'))}</span></span>
+          <h2>${escapeHtml(t(lang, 'planner.aiPromoTitle'))}</h2>
+          <p class="muted-note">${escapeHtml(t(lang, 'planner.aiPromoBody'))}</p>
+          <a class="btn btn--primary" href="/${escapeHtml(lang)}/ai">${escapeHtml(t(lang, 'planner.aiPromoCta'))}</a>
+        </div>
+        <div class="ai-promo-card__art">
+          <img src="/assets/winter-ai-assistant.webp" alt="${escapeHtml(t(lang, 'ai.artAlt'))}" width="720" height="538" loading="lazy">
+        </div>
+      </div>
+    </section>
+
+    <section class="section faq-section" aria-labelledby="faq-heading">
+      <h2 id="faq-heading">${escapeHtml(t(lang, 'info.title'))}</h2>
+      <div class="faq-grid">
+        ${faqs
+          .map(
+            (f) => `<article class="card faq-card">
+              <h3>${escapeHtml(f.q)}</h3>
+              <p>${escapeHtml(f.a)}</p>
+            </article>`,
+          )
+          .join('')}
+      </div>
+    </section>
+  </div>`;
+}

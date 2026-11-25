@@ -1,0 +1,1272 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import Database from 'better-sqlite3';
+import { initSchema } from '../src/db/schema.js';
+import { emergencyMiddleware } from '../src/services/emergencyService.js';
+import { createApp } from '../src/server.js';
+import { createApiRouter } from '../src/routes/api.js';
+import { createDiscoveryRouter, createPagesRouter } from '../src/routes/pages.js';
+import { cleanLegacyWpText, sanitizeRichHtml } from '../src/views/helpers.js';
+import { dedupeRichHtmlBlocks, PUBLIC_INFO_SLUGS } from '../src/views/infoPages.js';
+import { renderContactsPage } from '../src/views/contacts.js';
+import { generateQrSvg } from '../src/views/qr.js';
+
+function createSeededDb() {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  initSchema(db);
+
+  db.prepare(`
+    INSERT INTO corridors (slug, wp_page_id, title_lt, title_json, route_numbers_json, source_url, raw_notes_lt)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    'nemencines-kryptis',
+    100,
+    'Nemenčinės kryptis',
+    JSON.stringify({ lt: 'Nemenčinės kryptis', en: 'Nemenčinė Corridor', pl: 'Kierunek Niemenczyn', ru: 'Неменчинское направление' }),
+    JSON.stringify(['148', '160']),
+    'https://www.vrap.lt/nemencines-kryptis/',
+    'Nemenčinės krypties maršrutai'
+  );
+
+  db.prepare(`
+    INSERT INTO routes (route_id, agency_id, route_short_name, route_long_name, route_type, route_color, route_text_color, corridor_slug, norm_name)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run('R_148', 'VRAP', '148', 'Vilnius – Nemenčinė', 3, '0E4D44', 'FFFFFF', 'nemencines-kryptis', '148 vilnius nemencine');
+
+  db.prepare(`
+    INSERT INTO routes (route_id, agency_id, route_short_name, route_long_name, route_type, route_color, route_text_color, corridor_slug, norm_name)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run('R_XSS', 'VRAP', '999', 'Test <script>alert("r")</script> Route', 3, '0E4D44', 'FFFFFF', 'nemencines-kryptis', '999 test route');
+
+  const insStop = db.prepare(`
+    INSERT INTO stops (stop_id, stop_name, norm_name, stop_lat, stop_lon, wheelchair_boarding)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  insStop.run('ST_VILNIUS', 'Vilniaus AS', 'vilniaus as', 54.6708, 25.2827, 1);
+  insStop.run('ST_BEZDONYS', 'Bezdonys', 'bezdonys', 54.8012, 25.5123, 0);
+  insStop.run('ST_NEMENCINE', 'Nemenčinė <script>alert(1)</script>', 'nemencine', 54.8471, 25.4712, 1);
+
+  db.prepare(`INSERT INTO stops_fts (stop_id, stop_name, norm_name) SELECT stop_id, stop_name, norm_name FROM stops`).run();
+
+  db.prepare(`
+    INSERT INTO rc_addresses (rc_id, kind, label, norm_label, municipality, seniunija, settlement, lat, lon, nearest_stop_id, nearest_stop_dist_m)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run('RC_1', 'settlement', 'Nemenčinės m., Vilniaus r.', 'nemencines m vilniaus r', 'Vilniaus r. sav.', 'Nemenčinės', 'Nemenčinė', 54.8475, 25.4715, 'ST_NEMENCINE', 50);
+  db.prepare(`INSERT INTO rc_addresses_fts (rc_id, label, norm_label) SELECT rc_id, label, norm_label FROM rc_addresses`).run();
+
+  db.prepare(`
+    INSERT INTO calendar (service_id, monday, tuesday, wednesday, thursday, friday, saturday, sunday, start_date, end_date)
+    VALUES ('SVC_DAILY', 1, 1, 1, 1, 1, 1, 1, '20260101', '20261231')
+  `).run();
+
+  db.prepare(`
+    INSERT INTO shapes (shape_id, points_json)
+    VALUES ('SHP_148', ?)
+  `).run(JSON.stringify([[25.2827, 54.6708], [25.5123, 54.8012], [25.4712, 54.8471]]));
+
+  db.prepare(`
+    INSERT INTO trips (trip_id, route_id, service_id, trip_headsign, direction_id, shape_id, wheelchair_accessible, bikes_allowed)
+    VALUES ('T_148_1', 'R_148', 'SVC_DAILY', 'Nemenčinė', 0, 'SHP_148', 1, 1)
+  `).run();
+  db.prepare(`
+    INSERT INTO trips (trip_id, route_id, service_id, trip_headsign, direction_id, shape_id, wheelchair_accessible, bikes_allowed)
+    VALUES ('T_148_2', 'R_148', 'SVC_DAILY', 'Vilniaus AS', 1, 'SHP_148', 1, 0)
+  `).run();
+
+  const insSt = db.prepare(`
+    INSERT INTO stop_times (trip_id, arrival_sec, departure_sec, stop_id, stop_sequence)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+  insSt.run('T_148_1', 8 * 3600, 8 * 3600, 'ST_VILNIUS', 1);
+  insSt.run('T_148_1', 8 * 3600 + 1500, 8 * 3600 + 1500, 'ST_BEZDONYS', 2);
+  insSt.run('T_148_1', 8 * 3600 + 2700, 8 * 3600 + 2700, 'ST_NEMENCINE', 3);
+  insSt.run('T_148_2', 9 * 3600, 9 * 3600, 'ST_NEMENCINE', 1);
+  insSt.run('T_148_2', 9 * 3600 + 2700, 9 * 3600 + 2700, 'ST_VILNIUS', 2);
+
+  db.prepare(`
+    INSERT INTO vrap_legacy_charts (corridor_slug, route_hint, stop_label, norm_label, image_url, matched_stop_id, effective_hint)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    'nemencines-kryptis',
+    '148',
+    'Nemenčinė',
+    'nemencine',
+    'https://www.vrap.lt/wp-content/uploads/2026/01/Nemencine.png',
+    'ST_NEMENCINE',
+    '2026-01-01'
+  );
+
+  db.prepare(`
+    INSERT INTO announcements (wp_post_id, slug, published_at, updated_at, title_lt, summary_lt, body_html_lt, severity, affected_routes_json, affected_corridor, is_active, effective_from, source_url, translations_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    501,
+    'nemencine-roadwork',
+    '2026-11-20T08:00:00Z',
+    '2026-11-20T08:00:00Z',
+    'Laikini eismo pakeitimai <script>alert("xss")</script>',
+    'Maršrutas Nr. 148 važiuoja apylanka.',
+    '<p>Oficialus tekstas</p><script>alert("bad")</script><a href="javascript:alert(1)">bad</a>',
+    'disruption',
+    JSON.stringify(['148']),
+    'nemencines-kryptis',
+    1,
+    '2026-01-01',
+    'https://www.vrap.lt/nemencine-roadwork/',
+    JSON.stringify({ en: { title: 'Temporary detour on Route 148', summary: 'Detour active.' } })
+  );
+
+  db.prepare(`
+    INSERT INTO site_pages (slug, wp_page_id, category, title_lt, summary_lt, body_html_lt, plain_text_lt, attachments_json, translations_json, source_url, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    'autobusu-nuoma',
+    200,
+    'services',
+    'Autobusų nuoma',
+    'Patogių autobusų nuoma kelionėms.',
+    '<p>Nuomos sąlygos ir įkainiai.</p><script>alert("page")</script>',
+    'Nuomos sąlygos ir įkainiai.',
+    JSON.stringify([{ url: 'https://www.vrap.lt/wp-content/uploads/kainynas.pdf', title: 'Kainynas PDF' }]),
+    '{}',
+    'https://www.vrap.lt/autobusu-nuoma/',
+    '2026-11-01T10:00:00Z'
+  );
+
+  db.prepare(`
+    INSERT INTO monthly_passes (route_label, pass_type, price_full_eur, price_50_eur, price_80_eur, notes_lt)
+    VALUES ('Vilnius – Nemenčinė (I zona)', 'workdays', 48.0, 24.0, 9.6, 'Darbo dienomis')
+  `).run();
+
+  db.prepare(`
+    INSERT INTO tariff_rules (code, effective_from, decision_ref, rate_per_km_eur, min_suburban_eur, city_flat_eur, student_no_min, description_lt)
+    VALUES ('T3-410', '2025-02-01', 'Sprendimas Nr. T3-410', 0.09, 1.0, 1.0, 1, '0,09 Eur/km')
+  `).run();
+
+  db.prepare(`
+    INSERT INTO data_contradictions (id, category, title, vrap_lt_evidence, gtfs_evidence, decision_taken, resolution_status, detected_at)
+    VALUES ('C-01', 'fare', 'Minimali bilieto kaina', '0.70 EUR sename įraše', '1.00 EUR T3-410', 'Naudoti T3-410 1.00 EUR', 'resolved_autonomously', '2026-11-24T10:00:00Z')
+  `).run();
+
+  db.prepare(`
+    INSERT INTO site_audit_meta (key, value_json, updated_at)
+    VALUES ('excluded_demo_pages', '{"count":51}', '2026-11-24T10:00:00Z')
+  `).run();
+
+  return db;
+}
+
+async function startTestServer(db, opts = {}) {
+  const app = express();
+  app.use(express.json());
+  app.use(emergencyMiddleware(db));
+  app.use(createDiscoveryRouter(db, opts));
+  app.use('/api', createApiRouter(db, opts));
+  app.use(createPagesRouter(db, opts));
+
+  return new Promise((resolve) => {
+    const server = app.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({
+        server,
+        baseUrl: `http://127.0.0.1:${addr.port}`,
+      });
+    });
+  });
+}
+
+test('QR generator produces valid deterministic SVG with quiet zone', () => {
+  const svg1 = generateQrSvg('https://vrap.mpro.site/lt/stop/ST_NEMENCINE');
+  const svg2 = generateQrSvg('https://vrap.mpro.site/lt/stop/ST_NEMENCINE');
+  assert.equal(svg1, svg2);
+  assert.match(svg1, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(svg1, /viewBox="0 0 \d+ \d+"/);
+  assert.match(svg1, /<path d="M\d+,\d+/);
+});
+
+test('Discovery routes, SSR multilingual pages, API endpoints, and XSS protection', async (t) => {
+  const db = createSeededDb();
+  const mockLiveFetch = async () => ({
+    ok: true,
+    json: async () => [
+      { _id: 'LIVE_1', pavadinimas: 'Pabradės g.', savivaldybe: { pavadinimas: 'Vilniaus r. sav.' }, lat: 54.85, lon: 25.48 },
+    ],
+  });
+  const { server, baseUrl } = await startTestServer(db, {
+    baseUrl: 'https://vrap.mpro.site',
+    fetchFn: mockLiveFetch,
+  });
+
+  t.after(() => {
+    server.close();
+    db.close();
+  });
+
+  await t.test('GET / redirects 302 to /lt/', async () => {
+    const res = await fetch(`${baseUrl}/`, { redirect: 'manual' });
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('location'), '/lt/');
+  });
+
+  await t.test('Invalid language prefix returns 404', async () => {
+    const res = await fetch(`${baseUrl}/xx/`);
+    assert.equal(res.status, 404);
+  });
+
+  await t.test('SSR planner pages render in lt, en, pl, ru with hreflang, JSON-LD, endonyms, and zero inline JS', async () => {
+    for (const lang of ['lt', 'en', 'pl', 'ru']) {
+      const res = await fetch(`${baseUrl}/${lang}/`);
+      assert.equal(res.status, 200);
+      const html = await res.text();
+      assert.match(html, new RegExp(`<html lang="${lang}">`));
+      assert.match(html, /hreflang="lt"/);
+      assert.match(html, /hreflang="en"/);
+      assert.match(html, /hreflang="it"/);
+      assert.match(html, /hreflang="x-default"/);
+      assert.match(html, /"@type":"TransitAgency"/);
+      assert.match(html, /"@type":"WebSite"/);
+      assert.match(html, /"@type":"BreadcrumbList"/);
+      assert.match(html, /"@type":"FAQPage"/);
+      // Endonym-only switcher without flag emojis
+      assert.ok(html.includes('>English</a>'));
+      assert.ok(html.includes('>Lietuvių</a>'));
+      assert.ok(html.includes('>Polski</a>'));
+      assert.ok(html.includes('>Русский</a>'));
+      assert.ok(!/[\u{1F1E6}-\u{1F1FF}]/u.test(html), 'Must not include country flag emojis');
+      // No inline executable <script> tags (only ld+json, json, and external src="/js/app.js")
+      const scriptTags = [...html.matchAll(/<script\b([^>]*)>/gi)].map((m) => m[1]);
+      for (const attrs of scriptTags) {
+        const isData = /type=["']application\/(ld\+)?json["']/i.test(attrs);
+        const isExternal = /src=["']\/js\/app\.js(?:\?v=[0-9a-f]+)?["']/i.test(attrs);
+        assert.ok(isData || isExternal, `Unexpected script tag attributes: ${attrs}`);
+      }
+    }
+  });
+
+  await t.test('SSR planner with query params renders itineraries and escapes XSS in query', async () => {
+    const res = await fetch(`${baseUrl}/en/?from=Vilniaus+AS&to=stop:ST_NEMENCINE&date=2026-11-24&timeHm=07:30`);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes('08:00'));
+    assert.ok(html.includes('08:45'));
+    assert.ok(html.includes('148'));
+    assert.ok(!html.includes('<script>alert(1)</script>'), 'Stop XSS must be escaped');
+    assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+
+    const xssRes = await fetch(`${baseUrl}/en/?from=${encodeURIComponent('"><img src=x onerror=alert(1)>')}&to=Vilniaus+AS`);
+    const xssHtml = await xssRes.text();
+    assert.ok(!xssHtml.includes('<img src=x onerror=alert(1)>'));
+  });
+
+  await t.test('SSR routes, route detail, stop detail with QR, alerts, info, and lost-found', async () => {
+    const routesRes = await fetch(`${baseUrl}/en/routes`);
+    assert.equal(routesRes.status, 200);
+    const routesHtml = await routesRes.text();
+    assert.ok(routesHtml.includes('Nemenčinė Corridor'));
+    assert.ok(!routesHtml.includes('<script>alert("r")</script>'));
+
+    const routeRes = await fetch(`${baseUrl}/en/route/148`);
+    assert.equal(routeRes.status, 200);
+    const routeHtml = await routeRes.text();
+    assert.ok(routeHtml.includes('Vilnius – Nemenčinė'));
+    assert.ok(routeHtml.includes('Nemencine.png'));
+
+    const stopRes = await fetch(`${baseUrl}/lt/stop/ST_NEMENCINE?date=2026-11-24`);
+    assert.equal(stopRes.status, 200);
+    const stopHtml = await stopRes.text();
+    assert.ok(stopHtml.includes('<svg xmlns="http://www.w3.org/2000/svg"'));
+    assert.ok(stopHtml.includes('/api/stops/ST_NEMENCINE/qr.svg'));
+    assert.ok(stopHtml.includes('09:00'));
+
+    const alertsRes = await fetch(`${baseUrl}/lt/alerts`);
+    assert.equal(alertsRes.status, 200);
+    const alertsHtml = await alertsRes.text();
+    assert.ok(!alertsHtml.includes('<script>alert("bad")</script>'));
+    assert.ok(!alertsHtml.includes('<script>alert("xss")</script>'));
+    assert.ok(!alertsHtml.includes('javascript:alert(1)'));
+
+    const infoRes = await fetch(`${baseUrl}/en/info`);
+    assert.equal(infoRes.status, 200);
+    const infoHtml = await infoRes.text();
+    assert.ok(infoHtml.includes('48.00 €'));
+    assert.ok(infoHtml.includes('T3-410'));
+    assert.ok(infoHtml.includes('C-01'));
+    assert.ok(infoHtml.includes('Švenčionių g. 112, Nemenčinė, Vilniaus r.'));
+    assert.ok(infoHtml.includes('/media/vrap-explainer-lt.mp4'));
+    assert.ok(infoHtml.includes('kainynas.pdf'));
+
+    const slugRes = await fetch(`${baseUrl}/lt/info/autobusu-nuoma`);
+    assert.equal(slugRes.status, 200);
+    const slugHtml = await slugRes.text();
+    assert.ok(!slugHtml.includes('<script>alert("page")</script>'));
+
+    const lfRes = await fetch(`${baseUrl}/lt/lost-found`);
+    assert.equal(lfRes.status, 200);
+    const lfHtml = await lfRes.text();
+    assert.ok(lfHtml.includes('Švenčionių g. 112, Nemenčinė, Vilniaus r.'));
+    assert.ok(lfHtml.includes('tel:+37052371837'));
+  });
+
+  await t.test('Discovery routes: /robots.txt, /sitemap.xml, /llms.txt, /llms-full.txt, /.well-known/mcp.json', async () => {
+    const robots = await (await fetch(`${baseUrl}/robots.txt`)).text();
+    assert.ok(robots.includes('GPTBot'));
+    assert.ok(robots.includes('ClaudeBot'));
+    assert.ok(robots.includes('Sitemap: https://vrap.mpro.site/sitemap.xml'));
+    assert.ok(robots.includes('/llms.txt'));
+    assert.ok(robots.includes('/.well-known/mcp.json'));
+
+    const sitemap = await (await fetch(`${baseUrl}/sitemap.xml`)).text();
+    assert.ok(sitemap.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"'));
+    assert.ok(sitemap.includes('hreflang="lt"'));
+    assert.ok(sitemap.includes('hreflang="it"'));
+    assert.ok(sitemap.includes('hreflang="x-default"'));
+    assert.ok(sitemap.includes('/en/routes'));
+
+    const llms = await (await fetch(`${baseUrl}/llms.txt`)).text();
+    assert.ok(llms.includes('/api/plan'));
+    assert.ok(llms.includes('https://vrap.mpro.site/mcp'));
+
+    const llmsFull = await (await fetch(`${baseUrl}/llms-full.txt`)).text();
+    assert.ok(llmsFull.includes('T3-410'));
+    assert.ok(llmsFull.includes('C-01'));
+
+    const mcp = await (await fetch(`${baseUrl}/.well-known/mcp.json`)).json();
+    assert.equal(mcp.name, 'vrap-transit-mcp');
+    assert.equal(mcp.protocolVersion, '2025-03-26');
+    assert.equal(mcp.tools.length, 15);
+    assert.equal(mcp.resources.length, 6);
+    assert.equal(mcp.prompts.length, 4);
+  });
+
+  await t.test('API endpoints: health, places search + liveRcFallback, plan with via formats, stops QR, lost-found POST+GET', async () => {
+    const health = await (await fetch(`${baseUrl}/api/health`)).json();
+    assert.equal(health.ok, true);
+    assert.equal(health.counts.routes, 2);
+    assert.equal(health.counts.stops, 3);
+
+    const places = await (await fetch(`${baseUrl}/api/places/search?q=vilniaus`)).json();
+    assert.equal(places.ok, true);
+    assert.ok(places.results.length >= 1);
+
+    const livePlaces = await (await fetch(`${baseUrl}/api/places/search?q=pabrade`)).json();
+    assert.ok(livePlaces.results.some((r) => r.source === 'rc_live'));
+
+    // GET /api/plan with semicolon via
+    const planSemi = await (
+      await fetch(`${baseUrl}/api/plan?from=stop:ST_VILNIUS&to=stop:ST_NEMENCINE&via=Bezdonys:0&date=2026-11-24&timeHm=07:30`)
+    ).json();
+    assert.equal(planSemi.ok, true);
+    assert.ok(planSemi.itineraries.length >= 1);
+
+    // GET /api/plan with repeated query params
+    const planRep = await (
+      await fetch(`${baseUrl}/api/plan?from=stop:ST_VILNIUS&to=stop:ST_NEMENCINE&via=Bezdonys&viaStopover=0&date=2026-11-24&timeHm=07:30`)
+    ).json();
+    assert.equal(planRep.ok, true);
+    assert.ok(planRep.itineraries.length >= 1);
+
+    // POST /api/plan with JSON array via
+    const planPost = await (
+      await fetch(`${baseUrl}/api/plan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from: 'stop:ST_VILNIUS',
+          to: 'stop:ST_NEMENCINE',
+          via: [{ query: 'Bezdonys', stopoverMin: 0 }],
+          date: '2026-11-24',
+          timeHm: '07:30',
+        }),
+      })
+    ).json();
+    assert.equal(planPost.ok, true);
+    assert.ok(planPost.itineraries.length >= 1);
+
+    const qrRes = await fetch(`${baseUrl}/api/stops/ST_NEMENCINE/qr.svg`);
+    assert.equal(qrRes.status, 200);
+    assert.match(qrRes.headers.get('content-type') || '', /image\/svg\+xml/);
+    const qrSvg = await qrRes.text();
+    assert.match(qrSvg, /<svg /);
+
+    // POST /api/lost-found + GET /api/lost-found/:refCode
+    const lfCreate = await fetch(`${baseUrl}/api/lost-found`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        itemCategory: 'wallet',
+        routeHint: '148',
+        lostDate: '2026-11-24',
+        description: 'Black leather wallet with <script>alert(1)</script> inside',
+        contactEmail: 'passenger@example.com',
+        lang: 'en',
+      }),
+    });
+    assert.equal(lfCreate.status, 201);
+    const created = await lfCreate.json();
+    assert.match(created.ticket.refCode, /^VRAP-LF-[A-Z0-9]{6}$/);
+
+    const lfLookup = await fetch(`${baseUrl}/api/lost-found/${created.ticket.refCode}`);
+    assert.equal(lfLookup.status, 200);
+    const lookupJson = await lfLookup.json();
+    assert.equal(lookupJson.ticket.refCode, created.ticket.refCode);
+    assert.equal(lookupJson.ticket.hasEmailContact, true);
+    assert.equal(lookupJson.ticket.contactEmail, undefined);
+
+    // Verify SSR lookup escapes XSS in ticket description
+    const lfSsrLookup = await fetch(`${baseUrl}/en/lost-found?ref=${created.ticket.refCode}`);
+    const lfSsrHtml = await lfSsrLookup.text();
+    assert.ok(!lfSsrHtml.includes('<script>alert(1)</script>'));
+    assert.ok(lfSsrHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+
+    // Verify HTML form POST fallback on /:lang/lost-found
+    const formPost = await fetch(`${baseUrl}/lt/lost-found`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        itemCategory: 'keys',
+        lostDate: '2026-11-24',
+        description: 'Raktai su raudonu pakabuku',
+        contactPhone: '+37060000001',
+      }),
+    });
+    assert.equal(formPost.status, 201);
+    const formPostHtml = await formPost.text();
+    assert.match(formPostHtml, /VRAP-LF-[A-Z0-9]{6}/);
+
+    // Verify /api/routes, /api/routes/:routeId, /api/stops/:stopId, /api/announcements, /api/info, /api/passes
+    const apiRoutes = await (await fetch(`${baseUrl}/api/routes?corridor=nemencines-kryptis`)).json();
+    assert.equal(apiRoutes.ok, true);
+    assert.ok(apiRoutes.routes.length >= 1);
+
+    const apiRouteDetail = await (await fetch(`${baseUrl}/api/routes/148`)).json();
+    assert.equal(apiRouteDetail.ok, true);
+    assert.equal(apiRouteDetail.directions.length, 2);
+    assert.equal(apiRouteDetail.shapesGeoJson.type, 'FeatureCollection');
+
+    const apiStopDetail = await (await fetch(`${baseUrl}/api/stops/ST_NEMENCINE?date=2026-11-24`)).json();
+    assert.equal(apiStopDetail.ok, true);
+    assert.ok(apiStopDetail.groupedDepartures.length >= 1);
+
+    const apiAnns = await (await fetch(`${baseUrl}/api/announcements?active=1&severity=disruption&route=148`)).json();
+    assert.equal(apiAnns.ok, true);
+    assert.equal(apiAnns.announcements.length, 1);
+
+    const apiInfo = await (await fetch(`${baseUrl}/api/info`)).json();
+    assert.equal(apiInfo.ok, true);
+    assert.equal(apiInfo.monthlyPasses.length, 1);
+    assert.equal(apiInfo.contradictions.length, 1);
+
+    const apiPasses = await (await fetch(`${baseUrl}/api/passes`)).json();
+    assert.equal(apiPasses.ok, true);
+    assert.equal(apiPasses.tariffRules[0].code, 'T3-410');
+  });
+});
+
+test('Intermodal JUDU connector catalog separation, SSR badges, pageData.i18n, and client app.js localization', async (t) => {
+  const db = createSeededDb();
+  db.prepare(`
+    INSERT INTO routes (route_id, agency_id, route_short_name, route_long_name, route_type, route_color, route_text_color, corridor_slug, norm_name)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run('judu_7', 'judu_vilnius', '7', 'Šiaurės miestelis – Lazdynai', 3, '1D4ED8', 'FFFFFF', 'vilnius-city-judu', '7 siaures miestelis lazdynai');
+
+  db.prepare(`
+    INSERT INTO stops (stop_id, stop_name, norm_name, stop_lat, stop_lon, wheelchair_boarding)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run('judu_6597', 'Spaudos rūmai (miestas)', 'spaudos rumai miestas', 54.7036, 25.2235, 1);
+  db.prepare(`INSERT INTO stops_fts (stop_id, stop_name, norm_name) VALUES ('judu_6597', 'Spaudos rūmai (miestas)', 'spaudos rumai miestas')`).run();
+
+  db.prepare(`
+    INSERT INTO trips (trip_id, route_id, service_id, trip_headsign, direction_id, shape_id, wheelchair_accessible, bikes_allowed)
+    VALUES ('judu_T7', 'judu_7', 'SVC_DAILY', 'Spaudos rūmai', 0, NULL, 1, 0)
+  `).run();
+  db.prepare(`
+    INSERT INTO stop_times (trip_id, arrival_sec, departure_sec, stop_id, stop_sequence)
+    VALUES ('judu_T7', 31000, 31000, 'ST_BEZDONYS', 1),
+           ('judu_T7', 32200, 32200, 'judu_6597', 2)
+  `).run();
+
+  const { server, baseUrl } = await startTestServer(db, { baseUrl: 'https://vrap.mpro.site' });
+  t.after(() => {
+    server.close();
+    db.close();
+  });
+
+  const appJsPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public/js/app.js');
+  const appJs = fs.readFileSync(appJsPath, 'utf8');
+  assert.ok(!appJs.includes("el('h2', '', '0')"), 'Client app.js must never render bare "0" on empty results');
+  assert.ok(appJs.includes('noRoutesTitle') && appJs.includes('noRoutesHint'), 'Client app.js must use pageData.i18n noRoutesTitle/Hint');
+  assert.ok(appJs.includes('cityConnectorBadge') && appJs.includes('vrapFareOnlyNote'), 'Client app.js must localize city connector badge and fare note');
+
+  const health = await (await fetch(`${baseUrl}/api/health`)).json();
+  assert.equal(health.counts.routes, 2);
+  assert.equal(health.counts.cityConnectorRoutes, 1);
+
+  const apiRoutesDefault = await (await fetch(`${baseUrl}/api/routes`)).json();
+  assert.equal(apiRoutesDefault.routes.some((r) => r.route_id === 'judu_7'), false);
+
+  const apiRoutesWithCity = await (await fetch(`${baseUrl}/api/routes?includeCity=1`)).json();
+  assert.equal(apiRoutesWithCity.routes.some((r) => r.route_id === 'judu_7'), true);
+
+  const ssrRoutesHtml = await (await fetch(`${baseUrl}/lt/routes`)).text();
+  assert.ok(!ssrRoutesHtml.includes('judu_7'));
+  const routesJuduMatch = ssrRoutesHtml.match(/<a[^>]*href="https:\/\/judu\.lt\/viesojo-transporto-keleiviams\/marsrutu-tvarkarasciai\/viesojo-transporto-schema\/"[^>]*>/);
+  assert.ok(routesJuduMatch, 'Routes page must include JUDU transit schema link');
+  assert.ok(routesJuduMatch[0].includes('target="_blank"') && routesJuduMatch[0].includes('noopener noreferrer'));
+
+  const ssrPlannerHtml = await (
+    await fetch(`${baseUrl}/lt/?from=stop%3AST_VILNIUS&to=stop%3Ajudu_6597&mode=arrive_by&date=2026-11-24&timeHm=10%3A00`)
+  ).text();
+  assert.ok(!ssrPlannerHtml.includes('<h2>0</h2>'));
+  assert.match(ssrPlannerHtml, /badge--city-connector/);
+  assert.match(ssrPlannerHtml, /fare-note/);
+  const plannerMapMatch = ssrPlannerHtml.match(/<section id="planner-map-shell"[^>]*>/);
+  assert.ok(plannerMapMatch, 'Expected #planner-map-shell on SSR search results');
+  assert.ok(!/\bhidden\b/.test(plannerMapMatch[0]), 'Planner map shell must open visible by default when search has itineraries');
+  assert.match(ssrPlannerHtml, /class="leg-guidance"/);
+  assert.match(ssrPlannerHtml, /class="judu-guidance-box"/);
+  const juduLinkMatch = ssrPlannerHtml.match(/<a class="judu-schema-link"[^>]*>/);
+  assert.ok(juduLinkMatch && juduLinkMatch[0].includes('target="_blank"') && juduLinkMatch[0].includes('noopener noreferrer'));
+
+  const pageDataMatch = ssrPlannerHtml.match(/<script type="application\/json" id="vrap-page-data">([\s\S]*?)<\/script>/);
+  assert.ok(pageDataMatch, 'SSR planner must embed #vrap-page-data JSON');
+  const pageData = JSON.parse(pageDataMatch[1]);
+  assert.equal(pageData.i18n?.noRoutesTitle, 'Maršrutų nerasta');
+  assert.ok(String(pageData.i18n?.cityConnectorBadge || '').includes('JUDU'));
+  assert.ok(String(pageData.i18n?.boardGuidance || '').includes('{headsign}'));
+  assert.ok(String(pageData.i18n?.vrapFareOnlyNote || '').length > 5);
+});
+
+test('Stop page close-up map, human-readable nearby stops table, simpler departures table, collapsed QR, and planner human prefill', async (t) => {
+  const db = createSeededDb();
+  const insStop = db.prepare(`
+    INSERT INTO stops (stop_id, stop_name, norm_name, stop_lat, stop_lon, wheelchair_boarding)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  // Same-name sibling (~42m away) and nearby different-name village stop (~410m away)
+  insStop.run('ST_NEMENCINE_2', 'Nemenčinė', 'nemencine', 54.8474, 25.4716, 1);
+  insStop.run('ST_NEMENCINE_K', 'Nemenčinės k.', 'nemencines k', 54.8505, 25.4735, 0);
+
+  db.prepare(`
+    INSERT INTO trips (trip_id, route_id, service_id, trip_headsign, direction_id, shape_id, wheelchair_accessible, bikes_allowed)
+    VALUES ('T_148_3', 'R_148', 'SVC_DAILY', 'Paberžė per Karaciūnus', 0, NULL, 1, 0),
+           ('T_148_K', 'R_148', 'SVC_DAILY', 'Nemenčinės k.', 0, NULL, 0, 0)
+  `).run();
+  db.prepare(`
+    INSERT INTO stop_times (trip_id, arrival_sec, departure_sec, stop_id, stop_sequence)
+    VALUES ('T_148_3', 36000, 36000, 'ST_NEMENCINE_2', 1),
+           ('T_148_K', 36600, 36600, 'ST_NEMENCINE_K', 1)
+  `).run();
+
+  const { server, baseUrl } = await startTestServer(db, { baseUrl: 'https://vrap.mpro.site' });
+  t.after(() => {
+    server.close();
+    db.close();
+  });
+
+  const stopRes = await fetch(`${baseUrl}/lt/stop/ST_NEMENCINE?date=2026-11-24`);
+  assert.equal(stopRes.status, 200);
+  const stopHtml = await stopRes.text();
+
+  // 1. Map panel visible by default (no hidden attribute) with legend and external OSM close-up link
+  const mapShellMatch = stopHtml.match(/<section id="planner-map-shell"[^>]*>/);
+  assert.ok(mapShellMatch, 'Expected #planner-map-shell on stop detail page');
+  assert.ok(!/\bhidden\b/.test(mapShellMatch[0]), 'Stop map shell must be visible by default without hidden');
+  assert.ok(stopHtml.includes('map-legend'), 'Stop map must render marker legend');
+  assert.ok(stopHtml.includes('https://www.openstreetmap.org/?mlat=54.8471'), 'Stop map must include OpenStreetMap link');
+
+  // 2. pageData.nearbyStops includes current stop, same-name sibling, and nearby village stop
+  const stopDataMatch = stopHtml.match(/<script type="application\/json" id="vrap-page-data">([\s\S]*?)<\/script>/);
+  assert.ok(stopDataMatch, 'Stop page must embed #vrap-page-data JSON');
+  const stopPageData = JSON.parse(stopDataMatch[1]);
+  assert.ok(Array.isArray(stopPageData.nearbyStops), 'pageData.nearbyStops must be an array');
+  assert.ok(stopPageData.nearbyStops.length >= 3);
+  const curEntry = stopPageData.nearbyStops.find((s) => s.stop_id === 'ST_NEMENCINE');
+  const sibEntry = stopPageData.nearbyStops.find((s) => s.stop_id === 'ST_NEMENCINE_2');
+  const kEntry = stopPageData.nearbyStops.find((s) => s.stop_id === 'ST_NEMENCINE_K');
+  assert.equal(curEntry?.isCurrent, true);
+  assert.equal(sibEntry?.isSameName, true);
+  assert.ok(kEntry && kEntry.distanceM > 0 && kEntry.stop_name === 'Nemenčinės k.');
+  assert.ok(String(sibEntry?.directionSummary || '').includes('Paberžė'));
+  assert.ok(Array.isArray(sibEntry?.routes) && sibEntry.routes.includes('148'));
+  assert.ok(String(kEntry?.url || '').includes('/lt/stop/ST_NEMENCINE_K'));
+
+  // 3. Nearby stops table replaces raw (ST_NEMENCINE) pills
+  assert.match(stopHtml, /class="data-table nearby-stops-table"/);
+  assert.ok(!stopHtml.includes('(ST_NEMENCINE)'), 'Stop page must not display raw GTFS stop codes like (ST_NEMENCINE)');
+  assert.ok(stopHtml.includes('Nemenčinės k.'), 'Nearby stops table must list Nemenčinės k.');
+
+  // 4. Simpler departures table renders route 148 and 09:00
+  assert.match(stopHtml, /class="data-table departures-table"/);
+  assert.ok(stopHtml.includes('09:00'));
+
+  // 5. QR poster is collapsed inside <details class="card qr-poster-collapse"> without open attribute
+  const qrDetailsMatch = stopHtml.match(/<details class="card qr-poster-collapse"[^>]*>/);
+  assert.ok(qrDetailsMatch, 'QR poster must be inside collapsed <details class="card qr-poster-collapse">');
+  assert.ok(!/\bopen\b/.test(qrDetailsMatch[0]), 'QR poster <details> must be collapsed by default');
+  assert.ok(stopHtml.includes('<svg xmlns="http://www.w3.org/2000/svg"'));
+  assert.ok(stopHtml.includes('/api/stops/ST_NEMENCINE/qr.svg'));
+
+  // 6. Single-endpoint planner links resolve human-readable stop names while keeping hidden stop:ID
+  const fromOnlyHtml = await (await fetch(`${baseUrl}/lt/?from=stop%3AST_VILNIUS`)).text();
+  assert.match(fromOnlyHtml, /id="from-input"[^>]*value="Vilniaus AS"/);
+  assert.match(fromOnlyHtml, /id="from-id"[^>]*value="stop:ST_VILNIUS"/);
+  assert.ok(!/id="from-input"[^>]*value="stop:ST_VILNIUS"/.test(fromOnlyHtml));
+
+  const toOnlyHtml = await (await fetch(`${baseUrl}/lt/?to=stop%3AST_VILNIUS`)).text();
+  assert.match(toOnlyHtml, /id="to-input"[^>]*value="Vilniaus AS"/);
+  assert.match(toOnlyHtml, /id="to-id"[^>]*value="stop:ST_VILNIUS"/);
+  assert.ok(!/id="to-input"[^>]*value="stop:ST_VILNIUS"/.test(toOnlyHtml));
+});
+
+test('Winter visual UX, animated bus strip, AI/DI guide (/lt/ai), /skill.md, and new-window MCP links', async (t) => {
+  const db = createSeededDb();
+  const { server, baseUrl } = await startTestServer(db, { baseUrl: 'https://vrap.mpro.site' });
+  t.after(() => {
+    server.close();
+    db.close();
+  });
+
+  // 1. /skill.md serves public Markdown instructions for AI assistants (POST /mcp + GET REST fallback)
+  const skillRes = await fetch(`${baseUrl}/skill.md`);
+  assert.equal(skillRes.status, 200);
+  assert.match(skillRes.headers.get('content-type') || '', /text\/markdown/);
+  const skillText = await skillRes.text();
+  assert.match(skillText, /^---\nname: vrap-vilnius-district-transit/);
+  assert.ok(skillText.includes('POST https://vrap.mpro.site/mcp'));
+  assert.ok(skillText.includes('plan_journey'));
+  assert.ok(skillText.includes('/api/places/search'));
+  assert.ok(skillText.includes('Nemenčinėlė'));
+
+  // 2. /lt/ai renders non-technical Lithuanian DI Skill copy/paste guide + new-window technical links
+  const aiLtRes = await fetch(`${baseUrl}/lt/ai`);
+  assert.equal(aiLtRes.status, 200);
+  const aiLtHtml = await aiLtRes.text();
+  assert.ok(aiLtHtml.includes('DI įgūdis ir MCP ryšys'));
+  assert.ok(!aiLtHtml.includes('Kūrėjams'));
+  assert.ok(aiLtHtml.includes('/assets/winter-ai-assistant.webp'));
+  assert.ok(aiLtHtml.includes('id="ai-skill-code"'));
+  assert.ok(aiLtHtml.includes('id="ai-mcp-url"'));
+  assert.ok(aiLtHtml.includes('id="ai-mcp-config"'));
+  assert.ok(aiLtHtml.includes('js-copy-target'));
+  assert.ok(aiLtHtml.includes('js-copy-text'));
+  for (const href of ['/skill.md', '/.well-known/mcp.json', '/llms.txt', '/llms-full.txt']) {
+    const linkMatch = aiLtHtml.match(new RegExp(`<a[^>]*href="${href.replace('.', '\\.')}"[^>]*>`));
+    assert.ok(linkMatch, `Expected technical link ${href} on /lt/ai`);
+    assert.ok(linkMatch[0].includes('target="_blank"'), `${href} must open in a new window`);
+    assert.ok(linkMatch[0].includes('rel="noopener noreferrer"'), `${href} must include noopener noreferrer`);
+  }
+
+  // 3. /en/ai and lost-found winter illustration work cleanly
+  const aiEnRes = await fetch(`${baseUrl}/en/ai`);
+  assert.equal(aiEnRes.status, 200);
+  const aiEnHtml = await aiEnRes.text();
+  assert.ok(aiEnHtml.includes('AI Assistant Skill'));
+
+  const lfRes = await fetch(`${baseUrl}/lt/lost-found`);
+  assert.equal(lfRes.status, 200);
+  const lfHtml = await lfRes.text();
+  assert.ok(lfHtml.includes('/assets/winter-lost-found.webp'));
+
+  // 4. Homepage /lt/ has winter illustrations, snow canvas/toggle, bus strip, quick chips, footer DI link, and zero inline scripts
+  const homeRes = await fetch(`${baseUrl}/lt/`);
+  assert.equal(homeRes.status, 200);
+  const homeHtml = await homeRes.text();
+  assert.ok(homeHtml.includes('/assets/winter-bus-hero.webp'));
+  assert.ok(homeHtml.includes('id="winter-snow-canvas"'));
+  assert.ok(homeHtml.includes('id="snow-toggle-btn"'));
+  assert.ok(homeHtml.includes('class="winter-bus-btn"'));
+  assert.ok(homeHtml.includes('js-quick-route'));
+  assert.ok(homeHtml.includes('/lt/ai'));
+  assert.ok(homeHtml.includes('DI asistentams'));
+  assert.ok(!homeHtml.includes('Kūrėjams'));
+
+  for (const rawFooterHref of ['/skill.md', '/llms.txt', '/.well-known/mcp.json']) {
+    const m = homeHtml.match(new RegExp(`<a[^>]*href="${rawFooterHref.replace('.', '\\.')}"[^>]*>`));
+    assert.ok(m, `Expected footer link ${rawFooterHref}`);
+    assert.ok(m[0].includes('target="_blank"'), `Footer ${rawFooterHref} must open in new window`);
+    assert.ok(m[0].includes('noopener noreferrer'), `Footer ${rawFooterHref} must set rel="noopener noreferrer"`);
+  }
+
+  const scriptTags = [...homeHtml.matchAll(/<script\b([^>]*)>/gi)].map((m) => m[1]);
+  for (const attrs of scriptTags) {
+    assert.ok(
+      /type=["']application\/(ld\+)?json["']/i.test(attrs) || /src=["']\/js\/app\.js(?:\?v=[0-9a-f]+)?["']/i.test(attrs),
+      `Unexpected inline script on homepage: ${attrs}`,
+    );
+  }
+
+  // 5. Discovery routes advertise /skill.md and /lt/ai
+  const robots = await (await fetch(`${baseUrl}/robots.txt`)).text();
+  assert.ok(robots.includes('/skill.md'));
+  const sitemap = await (await fetch(`${baseUrl}/sitemap.xml`)).text();
+  assert.ok(sitemap.includes('/lt/ai'));
+  const mcpJson = await (await fetch(`${baseUrl}/.well-known/mcp.json`)).json();
+  assert.equal(mcpJson.skillUrl, 'https://vrap.mpro.site/skill.md');
+  assert.equal(mcpJson.humanGuideUrl, 'https://vrap.mpro.site/lt/ai');
+});
+
+test('Info hygiene sanitizer, governance filtering, cross-origin media headers, alerts, and planner map toggle UI', async (t) => {
+  // 1. Helpers strip WP shortcodes, MS Word Style Definitions, Elementor wrappers, Cyrillic Еur, and empty spacers
+  const rawSummary =
+    '[vc_row][vc_column][volcanno_heading heading_style=”custom-heading-02″ title=”AUTOBUSŲ NUOMA” title_size=”h1″][/vc_column][/vc_row] Normal 0 19 false false false LT X-NONE X-NONE /* Style Definitions */ table.MsoNormalTable {mso-style-name:"Įprastoji lentelė";} Skelbimas 42,00 \u0415ur&nbsp;galutinis';
+  const cleanedSummary = cleanLegacyWpText(rawSummary);
+  assert.ok(!cleanedSummary.includes('[vc_row]'));
+  assert.ok(!cleanedSummary.includes('[volcanno_heading'));
+  assert.ok(!cleanedSummary.includes('Style Definitions'));
+  assert.ok(!cleanedSummary.includes('Normal 0 19'));
+  assert.ok(!cleanedSummary.includes('\u0415ur'));
+  assert.ok(cleanedSummary.includes('42,00 Eur galutinis'));
+
+  // Truncated MS Word summary without closing brace (as seen in aukcionai)
+  const truncatedWord = cleanLegacyWpText(
+    'AUKCIONAI Skelbimas apie viešąjį prekių aukcioną. Normal 0 19 false false false LT X-NONE X-NONE /* Style Definitions */ table.MsoNormalTable {mso-style-name:"Įprastoji lentelė"; mso-style-parent:""',
+  );
+  assert.equal(truncatedWord, 'AUKCIONAI Skelbimas apie viešąjį prekių aukcioną.');
+
+  const dirtyHtml =
+    '<p>[vc_row][vc_column][vc_column_text]</p><p>&nbsp;</p><div class="elementor-hidden-desktop"><p>Tikras tekstas 58,00 \u0415ur</p></div><style>.foo{color:red}</style><script>alert(1)</script>';
+  const cleanedHtml = sanitizeRichHtml(dirtyHtml);
+  assert.ok(!cleanedHtml.includes('[vc_row]'));
+  assert.ok(!cleanedHtml.includes('elementor-hidden-desktop'));
+  assert.ok(!cleanedHtml.includes('<p>&nbsp;</p>'));
+  assert.ok(!cleanedHtml.includes('<script>'));
+  assert.ok(!cleanedHtml.includes('\u0415ur'));
+  assert.ok(cleanedHtml.includes('Tikras tekstas 58,00 Eur'));
+
+  // 2. Seed dirty WP pages, excluded corridor pages, hidden monthly passes, and LT contradiction localization
+  const db = createSeededDb();
+  const insPage = db.prepare(`
+    INSERT OR REPLACE INTO site_pages (slug, wp_page_id, category, title_lt, summary_lt, body_html_lt, plain_text_lt, attachments_json, translations_json, source_url, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  insPage.run('apie-mus', 201, 'about', 'APIE MUS', '[vc_row][vc_column] Apie įmonę', '<p>[vc_row]</p><p>\u00a0</p><p>Įmonės veikla</p>', 'Įmonės veikla', '[]', '{}', 'https://www.vrap.lt/apie-mus/', '2026-11-01T10:00:00Z');
+  insPage.run('autobusu-nuoma-naujas', 202, 'services', 'Autobusų nuoma naujas', '[volcanno_heading title=”NUOMA”]', '<p>[vc_row]Nuoma</p>', 'Nuoma', '[]', '{}', 'https://www.vrap.lt/autobusu-nuoma-naujas/', '2026-11-01T10:00:00Z');
+  insPage.run('isuzu-turquoise-2016-m', 203, 'services', 'ISUZU TURQUOISE 2016 m', 'ISUZU TURQUOISE 2016 m', '<p>ISUZU TURQUOISE 2016 m</p>', 'ISUZU', '[]', '{}', 'https://www.vrap.lt/isuzu/', '2026-11-01T10:00:00Z');
+  insPage.run('nemencines-kryptis', 204, 'services', 'NEMENČINĖS KRYPTIS', 'Krypčių tvarkaraščiai', '<p>Kryptis</p>', 'Kryptis', '[]', '{}', 'https://www.vrap.lt/nemencines-kryptis/', '2026-11-01T10:00:00Z');
+  insPage.run('home-it-security', 205, 'about', 'Vilniaus rajono autobusų parkas', 'Demo pradžia', '<p>Demo</p>', 'Demo', '[]', '{}', 'https://www.vrap.lt/', '2026-11-01T10:00:00Z');
+  insPage.run('tvarkarasciai', 206, 'services', 'TVARKARAŠČIAI', 'Tuščias iframe', '<iframe></iframe>', '', '[]', '{}', 'https://www.vrap.lt/tvarkarasciai/', '2026-11-01T10:00:00Z');
+
+  db.prepare(`
+    INSERT INTO monthly_passes (route_label, pass_type, price_full_eur, price_50_eur, price_80_eur, notes_lt)
+    VALUES ('NEMENČINĖ-VILNIUS', 'workdays', 42.0, 21.0, 8.4, 'Pastaba: puslapio HTML šis blokas paslėptas klasėmis elementor-hidden-desktop/tablet/mobile | Šaltinyje „\u0415ur“ užrašyta su kirilicos raide Е.')
+  `).run();
+
+  const fullApp = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = fullApp.listen(0, '127.0.0.1', () => {
+      const addr = s.address();
+      resolve({ server: s, baseUrl: `http://127.0.0.1:${addr.port}` });
+    });
+  });
+
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  // 3. Cross-origin headers on /media/* and /assets/* ONLY; /api/health retains same-origin CORP
+  const logoRes = await fetch(`${srv.baseUrl}/assets/vrap-logo.png`);
+  assert.equal(logoRes.status, 200);
+  assert.equal(logoRes.headers.get('cross-origin-resource-policy'), 'cross-origin');
+  assert.equal(logoRes.headers.get('access-control-allow-origin'), '*');
+
+  const mp4Res = await fetch(`${srv.baseUrl}/media/vrap-explainer-lt.mp4`, { method: 'HEAD' });
+  assert.equal(mp4Res.status, 200);
+  assert.equal(mp4Res.headers.get('cross-origin-resource-policy'), 'cross-origin');
+  assert.equal(mp4Res.headers.get('access-control-allow-origin'), '*');
+
+  const apiHealthRes = await fetch(`${srv.baseUrl}/api/health`);
+  assert.equal(apiHealthRes.status, 200);
+  assert.equal(apiHealthRes.headers.get('cross-origin-resource-policy'), 'same-origin');
+
+  // 4. /lt/info excludes corridor/stub/demo pages, localizes labels, strips WP/Word noise, uses winter poster
+  const infoLtHtml = await (await fetch(`${srv.baseUrl}/lt/info`)).text();
+  assert.ok(!infoLtHtml.includes('[vc_row]'));
+  assert.ok(!infoLtHtml.includes('elementor-hidden'));
+  assert.ok(!infoLtHtml.includes('Audit metadata:'));
+  assert.ok(!infoLtHtml.includes('resolved_autonomously'));
+  assert.ok(!infoLtHtml.includes('id="page-nemencines-kryptis"'));
+  assert.ok(!infoLtHtml.includes('id="page-home-it-security"'));
+  assert.ok(!infoLtHtml.includes('id="page-tvarkarasciai"'));
+  assert.ok(!infoLtHtml.includes('id="page-autobusu-nuoma-naujas"'));
+  assert.ok(!infoLtHtml.includes('id="page-isuzu-turquoise-2016-m"'));
+  assert.ok(infoLtHtml.includes('id="page-apie-mus"'));
+  assert.ok(infoLtHtml.includes('poster="/assets/winter-bus-hero.webp"'));
+  assert.ok(infoLtHtml.includes('302409486'));
+  assert.ok(infoLtHtml.includes('LT257300010116840083'));
+  assert.ok(infoLtHtml.includes('Išspręsta'));
+
+  // 5. /lt/alerts uses dedicated alert labels (not info.legacyPagesHeading or trailing genitive hack)
+  const alertsLtHtml = await (await fetch(`${srv.baseUrl}/lt/alerts`)).text();
+  assert.ok(alertsLtHtml.includes('Skaityti visą pranešimą'));
+  assert.ok(alertsLtHtml.includes('Tik aktyvūs (1)'));
+  assert.ok(!alertsLtHtml.includes('Išsaugoti informaciniai puslapiai'));
+
+  // 6. SSR planner with itineraries shows mapToggleHide on #toggle-map-btn matching expanded map shell
+  const planLtHtml = await (
+    await fetch(`${srv.baseUrl}/lt/?from=stop:ST_VILNIUS&to=stop:ST_NEMENCINE&date=2026-11-24&timeHm=07:30`)
+  ).text();
+  const toggleBtnMatch = planLtHtml.match(/<button[^>]*id="toggle-map-btn"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(toggleBtnMatch, 'Expected #toggle-map-btn on planner page');
+  assert.ok(toggleBtnMatch[0].includes('aria-expanded="true"'));
+  assert.equal(toggleBtnMatch[1].trim(), 'Slėpti žemėlapį');
+});
+
+test('Expandable/collapsible top announcement carousel replaces permanent close button across single and multi-alert states', async (t) => {
+  const db = createSeededDb();
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => {
+      const addr = s.address();
+      resolve({ server: s, baseUrl: `http://127.0.0.1:${addr.port}` });
+    });
+  });
+
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  // 1. Single active announcement: collapsible/expandable toggle without prev/next arrows or × dismiss
+  const singleHtml = await (await fetch(`${srv.baseUrl}/lt/`)).text();
+  assert.ok(singleHtml.includes('id="slim-top-alert"'));
+  assert.ok(singleHtml.includes('data-alert-count="1"'));
+  assert.ok(singleHtml.includes('data-toggle-alert-bar'));
+  assert.ok(singleHtml.includes('data-alert-collapsed'));
+  assert.ok(!singleHtml.includes('data-dismiss-alert'));
+  assert.ok(!singleHtml.includes('data-alert-prev'));
+  assert.ok(!singleHtml.includes('data-alert-next'));
+
+  // 2. Insert 2 more active alerts (disruption + fare) -> 3 total, ordered disruption -> schedule_change -> fare
+  const insAlert = db.prepare(`
+    INSERT INTO announcements (
+      wp_post_id, slug, published_at, updated_at, title_lt, summary_lt, body_html_lt,
+      severity, affected_routes_json, affected_corridor, is_active, effective_from,
+      effective_until, source_url, translations_json, created_by
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL, ?, '{}', 'test')
+  `);
+  insAlert.run(
+    9001,
+    'test-rudninkai-disruption',
+    '2026-11-24T12:00:00Z',
+    '2026-11-24T12:00:00Z',
+    'Rūdninkų krypties vėlavimai',
+    'Remonto darbai.',
+    '<p>Vėluoja.</p>',
+    'disruption',
+    '["148"]',
+    'nemencines-kryptis',
+    '2026-11-24',
+    'https://www.vrap.lt/a',
+  );
+  insAlert.run(
+    9002,
+    'test-fare-notice',
+    '2026-11-23T10:00:00Z',
+    '2026-11-23T10:00:00Z',
+    'Nauja mėnesinių bilietų tvarka',
+    'Tarifų naujiena.',
+    '<p>Bilietai.</p>',
+    'fare',
+    '[]',
+    '',
+    '2026-11-23',
+    'https://www.vrap.lt/b',
+  );
+
+  const multiHtml = await (await fetch(`${srv.baseUrl}/lt/`)).text();
+  assert.ok(multiHtml.includes('data-alert-count="3"'));
+  assert.ok(multiHtml.includes('data-autoplay-ms="6000"'));
+  assert.ok(multiHtml.includes('data-alert-track'));
+  assert.ok(multiHtml.includes('data-alert-prev'));
+  assert.ok(multiHtml.includes('data-alert-next'));
+  assert.ok(multiHtml.includes('data-alert-counter'));
+  assert.ok(multiHtml.includes('1 / 3'));
+  assert.ok(multiHtml.includes('/lt/alerts#alert-test-rudninkai-disruption'));
+  assert.ok(multiHtml.includes('/lt/alerts#alert-test-fare-notice'));
+  assert.ok(!multiHtml.includes('data-dismiss-alert'));
+
+  // Disruption badge appears before fare badge inside carousel slides
+  assert.ok(
+    multiHtml.indexOf('Rūdninkų krypties vėlavimai') < multiHtml.indexOf('Nauja mėnesinių bilietų tvarka'),
+  );
+
+  // Collapsed bar also exposes disruption status dot & translated count
+  assert.ok(multiHtml.includes('top-notice__collapsed-dot is-disruption'));
+  assert.ok(multiHtml.includes('Aktyvūs pranešimai (3)'));
+
+  // Zero inline scripts
+  for (const m of multiHtml.matchAll(/<script\b([^>]*)>/gi)) {
+    assert.ok(/application\/(ld\+)?json|src="\/js\/app\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script: ${m[1]}`);
+  }
+
+  // 3. /lt/alerts cards include id="alert-<slug>" anchors for carousel deep links
+  const alertsHtml = await (await fetch(`${srv.baseUrl}/lt/alerts`)).text();
+  assert.ok(alertsHtml.includes('id="alert-test-rudninkai-disruption"'));
+  assert.ok(alertsHtml.includes('id="alert-test-fare-notice"'));
+});
+
+test('Contacts page, legacy vrap.lt redirects, and all 13 adapted original info pages', async (t) => {
+  const db = createSeededDb();
+  const insPage = db.prepare(`
+    INSERT OR REPLACE INTO site_pages (slug, wp_page_id, category, title_lt, summary_lt, body_html_lt, plain_text_lt, attachments_json, translations_json, source_url, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const extraSlugs = [
+    ...PUBLIC_INFO_SLUGS,
+    'kontaktai',
+    'tvarkarasciai',
+    'autobusu-nuoma-naujas',
+    'isuzu-turquoise-2016-m',
+    'home-it-security',
+  ];
+  let idx = 500;
+  for (const slug of extraSlugs) {
+    idx += 1;
+    const bodyHtml =
+      slug === 'korupcijos-prevencija'
+        ? '<p>Pranesimai apie korupcija.</p><p>Pranesimai apie korupcija.</p><p>Pazeidimus fiksuoja atsakingas asmuo.</p>'
+        : `<p>${slug} turinys.</p>`;
+    insPage.run(
+      slug,
+      idx,
+      slug === 'menesiniai-bilietai' || slug === 'aktuali-informacija' || slug === 'teisine-informacija' || slug === 'keleiviu-kontrole'
+        ? 'tariffs'
+        : slug === 'autobusu-nuoma' || slug === 'patalpu-nuoma'
+          ? 'services'
+          : 'about',
+      slug.toUpperCase(),
+      `Santrauka ${slug}`,
+      bodyHtml,
+      `${slug} tekstas`,
+      '[]',
+      '{}',
+      `https://www.vrap.lt/${slug}/`,
+      '2026-11-24T10:00:00Z',
+    );
+  }
+
+  db.prepare(`
+    INSERT INTO monthly_passes (route_label, pass_type, price_full_eur, price_50_eur, price_80_eur, notes_lt)
+    VALUES ('NEMENČINĖ-VILNIUS', 'workdays', 42.0, 21.0, 8.4, 'Pastaba testui')
+  `).run();
+
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => {
+      const addr = s.address();
+      resolve({ server: s, baseUrl: `http://127.0.0.1:${addr.port}` });
+    });
+  });
+
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  // 1. /lt/contacts and /en/contacts return 200 with both locations, requisites, map, and nav/footer links
+  for (const lang of ['lt', 'en']) {
+    const res = await fetch(`${srv.baseUrl}/${lang}/contacts`);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes('+370 5 237 1837'));
+    assert.ok(html.includes('+370 5 238 1047'));
+    assert.ok(html.includes('info@vrap.lt'));
+    assert.ok(html.includes('302409486'));
+    assert.ok(html.includes('LT257300010116840083'));
+    assert.ok(html.includes('Bažnyčios g. 21'));
+    assert.ok(html.includes('Švenčionių g. 112'));
+    assert.ok(html.includes('id="planner-map"'));
+    assert.ok(html.includes('id="vrap-page-data"'));
+    assert.ok(html.includes(`href="/${lang}/contacts"`));
+    for (const m of html.matchAll(/<script\b([^>]*)>/gi)) {
+      assert.ok(/application\/(ld\+)?json|src="\/js\/app\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script: ${m[1]}`);
+    }
+  }
+
+  // 2. Legacy language-prefixed and root-level vrap.lt redirects (with and without trailing slash)
+  for (const p of ['/lt/kontaktai', '/lt/info/kontaktai']) {
+    const res = await fetch(`${srv.baseUrl}${p}`, { redirect: 'manual' });
+    assert.equal(res.status, 301, `Expected 301 for ${p}`);
+    assert.equal(res.headers.get('location'), '/lt/contacts');
+  }
+
+  const rootRedirectCases = [
+    ['/kontaktai', '/lt/contacts'],
+    ['/kontaktai/', '/lt/contacts'],
+    ['/tvarkarasciai', '/lt/routes'],
+    ['/tvarkarasciai/', '/lt/routes'],
+    ['/apie-mus', '/lt/info/apie-mus'],
+    ['/apie-mus/', '/lt/info/apie-mus'],
+    ['/apie-mus/veikla', '/lt/info/veikla'],
+    ['/apie-mus/viesieji-pirkimai', '/lt/info/viesieji-pirkimai'],
+    ['/apie-mus/karjera', '/lt/info/karjera'],
+    ['/apie-mus/aukcionai', '/lt/info/aukcionai'],
+    ['/autobusu-nuoma', '/lt/info/autobusu-nuoma'],
+    ['/autobusu-nuoma/', '/lt/info/autobusu-nuoma'],
+    ['/patalpu-nuoma', '/lt/info/patalpu-nuoma'],
+    ['/menesiniai-bilietai', '/lt/info/menesiniai-bilietai'],
+    ['/aktuali-informacija', '/lt/info/aktuali-informacija'],
+    ['/keleiviu-kontrole', '/lt/info/keleiviu-kontrole'],
+    ['/korupcijos-prevencija', '/lt/info/korupcijos-prevencija'],
+    ['/teisine-informacija', '/lt/info/teisine-informacija'],
+    ['/veiklos-sritys', '/lt/info/veiklos-sritys'],
+  ];
+  for (const [legacyPath, expectedLocation] of rootRedirectCases) {
+    const res = await fetch(`${srv.baseUrl}${legacyPath}`, { redirect: 'manual' });
+    assert.equal(res.status, 302, `Expected 302 for ${legacyPath}`);
+    assert.equal(res.headers.get('location'), expectedLocation, `Unexpected location for ${legacyPath}`);
+  }
+
+  // 3. All 13 adapted /lt/info/<slug> pages render HTTP 200 with structured UI and zero inline JS
+  assert.equal(PUBLIC_INFO_SLUGS.length, 13);
+  for (const slug of PUBLIC_INFO_SLUGS) {
+    const res = await fetch(`${srv.baseUrl}/lt/info/${slug}`);
+    assert.equal(res.status, 200, `Expected 200 for /lt/info/${slug}`);
+    const html = await res.text();
+    assert.ok(html.includes('site-footer__directory'));
+    for (const m of html.matchAll(/<script\b([^>]*)>/gi)) {
+      assert.ok(/application\/(ld\+)?json|src="\/js\/app\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script on ${slug}: ${m[1]}`);
+    }
+    if (slug === 'autobusu-nuoma') {
+      assert.ok(html.includes('SETRA 315'));
+      assert.ok(html.includes('VOLVO B10-400'));
+      assert.ok(html.includes('ISUZU NOVO'));
+    } else if (slug === 'veiklos-sritys') {
+      assert.ok(html.includes('08-077-K-0009'));
+      assert.ok(html.includes('08-009-K-0011'));
+      assert.ok(html.includes('08-019-T-0005'));
+    } else if (slug === 'menesiniai-bilietai') {
+      assert.ok(html.includes('302409486'));
+      assert.ok(html.includes('LT257300010116840083'));
+      assert.ok(html.includes('NEMENČINĖ-VILNIUS'));
+    } else if (slug === 'korupcijos-prevencija') {
+      const deduped = dedupeRichHtmlBlocks('<p>Dup block.</p><p>Dup block.</p><p>Unique.</p>');
+      assert.equal(deduped.split('Dup block.').length - 1, 1);
+      assert.equal(deduped.split('Unique.').length - 1, 1);
+      assert.ok(html.includes('reporting-channels-grid'));
+      assert.ok(html.includes('Bažnyčios g. 21'));
+      assert.ok(html.includes('+370 5 238 1047'));
+      assert.ok(html.includes('info@vrap.lt'));
+    } else if (slug === 'aukcionai') {
+      assert.ok(html.includes('aukcionai-bank-wrap'));
+      assert.ok(html.includes('LT257300010116840083'));
+    }
+  }
+
+  // 4. /lt/info directory links /lt/contacts and all 13 slugs while excluding stub/demo/deprecated slugs
+  const infoHtml = await (await fetch(`${srv.baseUrl}/lt/info`)).text();
+  assert.ok(infoHtml.includes('id="sec-directory"'));
+  assert.ok(infoHtml.includes('/lt/contacts'));
+  for (const slug of PUBLIC_INFO_SLUGS) {
+    assert.ok(infoHtml.includes(`/lt/info/${slug}`), `Missing directory link for ${slug}`);
+  }
+  for (const hiddenSlug of ['tvarkarasciai', 'autobusu-nuoma-naujas', 'isuzu-turquoise-2016-m', 'home-it-security']) {
+    assert.ok(!infoHtml.includes(`/lt/info/${hiddenSlug}`), `Hidden slug leaked in /lt/info: ${hiddenSlug}`);
+  }
+
+  // 5. /sitemap.xml lists /lt/contacts and all 13 public info pages, excluding kontaktai and tvarkarasciai
+  const sitemapXml = await (await fetch(`${srv.baseUrl}/sitemap.xml`)).text();
+  assert.ok(sitemapXml.includes('/lt/contacts'));
+  for (const slug of PUBLIC_INFO_SLUGS) {
+    assert.ok(sitemapXml.includes(`/lt/info/${slug}`), `Missing sitemap entry for ${slug}`);
+  }
+  assert.ok(!sitemapXml.includes('/lt/info/kontaktai'));
+  assert.ok(!sitemapXml.includes('/lt/info/tvarkarasciai'));
+});
+
+test('Mobile header utility link, Contacts openNow status, snow z-index, and touch-safe bus animation', async (t) => {
+  const db = createSeededDb();
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => {
+      const addr = s.address();
+      resolve({ server: s, baseUrl: `http://127.0.0.1:${addr.port}` });
+    });
+  });
+
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  // 1. Mobile header utility link in SSR layout points to /<lang>/lost-found
+  for (const lang of ['lt', 'en']) {
+    const html = await (await fetch(`${srv.baseUrl}/${lang}/`)).text();
+    assert.match(html, new RegExp(`class="mobile-header-util[^"]*"\\s+href="/${lang}/lost-found"`));
+  }
+
+  // 2. renderContactsPage reads availability.dispatch.openNow and availability.office.openNow
+  const openContactsHtml = renderContactsPage({
+    lang: 'lt',
+    availability: { dispatch: { openNow: true }, office: { openNow: true } },
+  });
+  assert.equal((openContactsHtml.match(/class="status-pill is-open"/g) || []).length, 4);
+  assert.ok(!openContactsHtml.includes('status-pill is-closed'));
+
+  // 3. app.css contains mobile snow layering, touch-safe bus hover guard, and container-type query
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const css = fs.readFileSync(path.join(__dirname, '../public/css/app.css'), 'utf8');
+  assert.match(css, /\.winter-snow-canvas\s*\{[\s\S]*?z-index:\s*3;/);
+  assert.match(css, /@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)\s*\{\s*\.winter-bus-btn:hover\s*\{\s*animation-play-state:\s*paused;\s*\}/);
+  assert.match(css, /\.winter-bus-scene\s*\{[\s\S]*?container-type:\s*inline-size;/);
+});
+
+test('Next-day fallback renders banner and itineraries in SSR, /api/plan, client JS, and stop detail page', async (t) => {
+  const db = createSeededDb();
+
+  // Add a weekday-only service & stop to test multi-day stop fallback (Saturday -> Monday)
+  db.prepare(`
+    INSERT INTO stops (stop_id, stop_name, norm_name, stop_lat, stop_lon, wheelchair_boarding)
+    VALUES ('ST_WD_ONLY', 'Darbo dienų st.', 'darbo dienu st', 54.82, 25.49, 0)
+  `).run();
+  db.prepare(`INSERT INTO stops_fts (stop_id, stop_name, norm_name) VALUES ('ST_WD_ONLY', 'Darbo dienų st.', 'darbo dienu st')`).run();
+  db.prepare(`
+    INSERT INTO calendar (service_id, monday, tuesday, wednesday, thursday, friday, saturday, sunday, start_date, end_date)
+    VALUES ('SVC_WD', 1, 1, 1, 1, 1, 0, 0, '20260101', '20261231')
+  `).run();
+  db.prepare(`
+    INSERT INTO trips (trip_id, route_id, service_id, trip_headsign, direction_id, shape_id, wheelchair_accessible, bikes_allowed)
+    VALUES ('T_148_WD', 'R_148', 'SVC_WD', 'Vilniaus AS', 1, 'SHP_148', 1, 0)
+  `).run();
+  db.prepare(`
+    INSERT INTO stop_times (trip_id, arrival_sec, departure_sec, stop_id, stop_sequence)
+    VALUES ('T_148_WD', 25200, 25200, 'ST_WD_ONLY', 1),
+           ('T_148_WD', 27000, 27000, 'ST_VILNIUS', 2)
+  `).run();
+
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => {
+      const addr = s.address();
+      resolve({ server: s, baseUrl: `http://127.0.0.1:${addr.port}` });
+    });
+  });
+
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  // 1. Late-night SSR planner page falls back to tomorrow cleanly
+  const ssrLtRes = await fetch(`${srv.baseUrl}/lt/?from=stop%3AST_VILNIUS&to=stop%3AST_NEMENCINE&mode=depart_at&date=2026-11-24&timeHm=23%3A55`);
+  assert.equal(ssrLtRes.status, 200);
+  const ssrLtHtml = await ssrLtRes.text();
+  assert.ok(ssrLtHtml.includes('fallback-date-banner'));
+  assert.ok(ssrLtHtml.includes('2026-11-25'));
+  assert.ok(ssrLtHtml.includes('itinerary-card'));
+  assert.ok(!ssrLtHtml.includes('card empty-state'));
+  assert.ok(!/<h2>\s*Maršrutų nerasta\s*<\/h2>/.test(ssrLtHtml));
+
+  const ssrEnRes = await fetch(`${srv.baseUrl}/en/?from=stop%3AST_VILNIUS&to=stop%3AST_NEMENCINE&mode=depart_at&date=2026-11-24&timeHm=23%3A55`);
+  assert.equal(ssrEnRes.status, 200);
+  const ssrEnHtml = await ssrEnRes.text();
+  assert.ok(ssrEnHtml.includes("Showing tomorrow&#39;s departures (2026-11-25)") || ssrEnHtml.includes("Showing tomorrow's departures (2026-11-25)"));
+
+  // 2. JSON /api/plan exposes fallback metadata and itineraries
+  const apiRes = await fetch(`${srv.baseUrl}/api/plan?from=stop%3AST_VILNIUS&to=stop%3AST_NEMENCINE&mode=depart_at&date=2026-11-24&timeHm=23%3A55`);
+  assert.equal(apiRes.status, 200);
+  const apiJson = await apiRes.json();
+  assert.equal(apiJson.fallbackApplied, true);
+  assert.equal(apiJson.fallbackDaysAhead, 1);
+  assert.equal(apiJson.date, '2026-11-25');
+  assert.equal(apiJson.requestedDate, '2026-11-24');
+  assert.equal(apiJson.requestedTimeHm, '23:55');
+  assert.ok(apiJson.itineraries.length >= 1);
+
+  // 3. Stop detail on inactive Saturday (2026-11-28) falls back to Monday (2026-11-30)
+  const stopRes = await fetch(`${srv.baseUrl}/lt/stop/ST_WD_ONLY?date=2026-11-28`);
+  assert.equal(stopRes.status, 200);
+  const stopHtml = await stopRes.text();
+  assert.ok(stopHtml.includes('fallback-date-banner'));
+  assert.ok(stopHtml.includes('2026-11-30'));
+  assert.ok(stopHtml.includes('07:00'));
+
+  const stopApiJson = await (await fetch(`${srv.baseUrl}/api/stops/ST_WD_ONLY?date=2026-11-28`)).json();
+  assert.equal(stopApiJson.fallbackApplied, true);
+  assert.equal(stopApiJson.fallbackDaysAhead, 2);
+  assert.equal(stopApiJson.date, '2026-11-30');
+  assert.equal(stopApiJson.requestedDate, '2026-11-28');
+
+  // 4. Client app.js + CSS contain fallback banner support
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const appJs = fs.readFileSync(path.join(__dirname, '../public/js/app.js'), 'utf8');
+  assert.ok(appJs.includes('fallback-date-banner') && appJs.includes('nextDayTomorrowTitle'));
+  const css = fs.readFileSync(path.join(__dirname, '../public/css/app.css'), 'utf8');
+  assert.ok(css.includes('.fallback-date-banner'));
+});
+
+test('Samsung/stale-cache hardening: versioned assets, critical carousel CSS, reduced-motion autoplay still rotates', async (t) => {
+  const db = createSeededDb();
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => {
+      resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` });
+    });
+  });
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  const html = await (await fetch(`${srv.baseUrl}/lt/`)).text();
+  // Cache-busted asset URLs so a phone holding a 7-day cached pre-carousel app.css/app.js refetches
+  assert.match(html, /href="\/css\/app\.css\?v=[0-9a-f]{10}"/);
+  assert.match(html, /src="\/js\/app\.js\?v=[0-9a-f]{10}"/);
+  // Versioned URL must still be served
+  const cssUrl = html.match(/href="(\/css\/app\.css\?v=[0-9a-f]{10})"/)[1];
+  const cssRes = await fetch(`${srv.baseUrl}${cssUrl}`);
+  assert.equal(cssRes.status, 200);
+  // Critical inline carousel structure so even a stale stylesheet renders one row
+  const critical = html.match(/<style id="critical-carousel">([\s\S]*?)<\/style>/);
+  assert.ok(critical, 'Expected inline #critical-carousel style');
+  assert.ok(critical[1].includes('.top-notice__track') && critical[1].includes('display:flex'));
+  assert.ok(critical[1].includes('.top-notice__slide') && critical[1].includes('flex:0 0 100%'));
+  assert.ok(critical[1].includes('.top-notice__viewport') && critical[1].includes('overflow:hidden'));
+  // Critical style must come before the external stylesheet link
+  assert.ok(html.indexOf('id="critical-carousel"') < html.indexOf('/css/app.css?v='));
+
+  // Samsung "remove animations" => prefers-reduced-motion; carousel must still auto-rotate (instant swap)
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const appJs = fs.readFileSync(path.join(__dirname, '../public/js/app.js'), 'utf8');
+  const startFn = appJs.match(/function startAutoplay\(\) \{([\s\S]*?)\n    \}/);
+  assert.ok(startFn, 'startAutoplay not found');
+  assert.ok(!startFn[1].includes('prefersReducedMotion'), 'autoplay must not be disabled by reduced motion');
+});
+
+test('Mobile announcement banner stays compact: no wrapped controls row at <=520px', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const css = fs.readFileSync(path.join(__dirname, '../public/css/app.css'), 'utf8');
+  const m = css.match(/@media \(max-width: 520px\) \{([\s\S]*?)\n\}\r?\n/);
+  assert.ok(m, 'Expected @media (max-width: 520px) block');
+  const block = m[1];
+  assert.ok(!/flex-wrap:\s*wrap/.test(block), 'banner inner must not wrap controls onto a second row');
+  assert.ok(!/flex:\s*1 0 100%/.test(block), 'viewport must not force a full-width row');
+  assert.ok(/\.top-notice__nav--prev\s*\{[^}]*display:\s*none/.test(block), 'prev arrow hidden on small phones');
+});
+
+test('Static CSS/JS cache policy: unversioned URL always revalidates, versioned URL is immutable', async (t) => {
+  const db = createSeededDb();
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+  for (const file of ['/css/app.css', '/js/app.js']) {
+    const bare = await fetch(`${srv.baseUrl}${file}`);
+    assert.equal(bare.status, 200);
+    assert.equal(bare.headers.get('cache-control'), 'no-cache', `${file} unversioned must revalidate (a phone cached it for 7 days before)`);
+    const versioned = await fetch(`${srv.baseUrl}${file}?v=abc1234567`);
+    assert.equal(versioned.status, 200);
+    assert.equal(versioned.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  }
+});

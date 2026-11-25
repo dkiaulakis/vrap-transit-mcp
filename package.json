@@ -1,0 +1,31 @@
+{
+  "name": "vrap-transit",
+  "version": "1.0.0",
+  "description": "Multilingual mobile-first public transit planner, SQLite+GTFS+RC address engine, and MCP 2.0 server for SĮ Vilniaus rajono autobusų parkas (vrap.mpro.site)",
+  "type": "module",
+  "main": "src/server.js",
+  "bin": {
+    "vrap-mcp": "./bin/vrap-mcp.js"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "mcp:stdio": "node bin/vrap-mcp.js",
+    "ingest": "node scripts/ingest-all.mjs",
+    "audit:contradictions": "node scripts/audit-contradictions.mjs",
+    "test": "node --test tests/*.test.js src/**/*.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.0",
+    "adm-zip": "^0.5.16",
+    "better-sqlite3": "^11.9.1",
+    "compression": "^1.8.0",
+    "express": "^4.21.2",
+    "helmet": "^8.1.0",
+    "proj4": "^2.15.0",
+    "sanitize-html": "^2.14.0",
+    "zod": "^3.24.2"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

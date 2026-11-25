@@ -1,0 +1,62 @@
+import { escapeHtml } from './helpers.js';
+
+export function renderSnowflakeSvg(className = 'ui-icon') {
+  return `<svg class="${escapeHtml(className)}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="2" x2="12" y2="22"/><path d="M17 5l-5 5-5-5"/><path d="M17 19l-5-5-5 5"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M5 7l5 5-5 5"/><path d="M19 7l-5 5 5 5"/></svg>`;
+}
+
+export function renderSparkleSvg(className = 'ui-icon') {
+  return `<svg class="${escapeHtml(className)}" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>`;
+}
+
+export function renderCopySvg(className = 'ui-icon') {
+  return `<svg class="${escapeHtml(className)}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+}
+
+export function renderExternalArrowSvg(className = 'ui-icon') {
+  return `<svg class="${escapeHtml(className)}" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
+}
+
+/**
+ * Playful animated miniature winter VRAP bus road strip with interactive greeting toast.
+ */
+export function renderWinterBusTrack({ greeting, buttonAria }) {
+  return `<section class="winter-bus-strip card" aria-label="${escapeHtml(buttonAria)}">
+    <div class="winter-bus-scene">
+      <svg class="winter-pines" viewBox="0 0 640 54" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 54 L0 44 Q160 39 320 44 T640 44 L640 54 Z" fill="#E3EFF2"/>
+        <polygon points="32,44 44,18 56,44" fill="#0E4D44" opacity="0.22"/>
+        <polygon points="48,44 58,24 68,44" fill="#0E4D44" opacity="0.32"/>
+        <polygon points="210,45 220,23 230,45" fill="#0E4D44" opacity="0.2"/>
+        <polygon points="420,44 432,19 444,44" fill="#0E4D44" opacity="0.24"/>
+        <polygon points="565,44 576,20 587,44" fill="#0E4D44" opacity="0.28"/>
+        <rect x="115" y="18" width="4" height="27" rx="2" fill="#475569" opacity="0.55"/>
+        <circle cx="117" cy="18" r="7" fill="#B41F24" opacity="0.75"/>
+        <circle cx="117" cy="18" r="3" fill="#FFFFFF"/>
+        <circle cx="88" cy="12" r="2" fill="#FFFFFF" opacity="0.8"/>
+        <circle cx="312" cy="14" r="2.2" fill="#FFFFFF" opacity="0.85"/>
+        <circle cx="510" cy="11" r="2" fill="#FFFFFF" opacity="0.8"/>
+      </svg>
+
+      <div class="winter-bus-lane">
+        <button type="button" class="winter-bus-btn" data-greeting="${escapeHtml(greeting)}" aria-label="${escapeHtml(buttonAria)}">
+          <svg class="winter-bus-svg" width="84" height="36" viewBox="0 0 84 36" aria-hidden="true">
+            <rect x="4" y="5" width="68" height="23" rx="6" fill="#0E4D44"/>
+            <rect x="4" y="21" width="68" height="7" rx="3" fill="#B41F24"/>
+            <path d="M12 4 C24 2, 48 2, 62 4 L60 6 L12 6 Z" fill="#FFFFFF"/>
+            <rect x="10" y="9" width="11" height="9" rx="2" fill="#FEF3C7"/>
+            <rect x="24" y="9" width="11" height="9" rx="2" fill="#FEF3C7"/>
+            <rect x="38" y="9" width="11" height="9" rx="2" fill="#FEF3C7"/>
+            <path d="M53 9 H65 L68 18 H53 Z" fill="#FDE68A"/>
+            <circle cx="71" cy="22" r="3" fill="#F59E0B"/>
+            <polygon class="winter-bus-beam" points="73,20 84,16 84,28 73,24" fill="#FDE68A" opacity="0.45"/>
+            <circle cx="20" cy="29" r="5" fill="#1F2937"/>
+            <circle cx="20" cy="29" r="2.2" fill="#CBD5E1"/>
+            <circle cx="57" cy="29" r="5" fill="#1F2937"/>
+            <circle cx="57" cy="29" r="2.2" fill="#CBD5E1"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <p id="winter-bus-toast" class="winter-bus-toast" role="status" aria-live="polite" hidden></p>
+  </section>`;
+}

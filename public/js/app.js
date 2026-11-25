@@ -1,0 +1,1532 @@
+(() => {
+  'use strict';
+
+  const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/positron';
+  const VILNIUS_BOUNDS = [
+    [24.5, 54.3],
+    [26.05, 55.25],
+  ];
+
+  const lang = document.body?.dataset?.lang || 'lt';
+  let pageData = {};
+  const dataEl = document.getElementById('vrap-page-data');
+  if (dataEl && dataEl.textContent) {
+    try {
+      pageData = JSON.parse(dataEl.textContent);
+    } catch {
+      pageData = {};
+    }
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function tr(key, fallback, vars = {}) {
+    const dict = pageData.i18n || {};
+    let str = typeof dict[key] === 'string' && dict[key] ? dict[key] : fallback;
+    for (const [k, v] of Object.entries(vars)) {
+      str = str.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
+    }
+    return str;
+  }
+
+  // 1. Expandable / collapsible top announcement carousel
+  const alertBar = document.getElementById('slim-top-alert');
+  if (alertBar) {
+    const STORAGE_KEY = 'vrap_alert_bar_collapsed';
+    const expandedEl = document.getElementById('slim-top-alert-body');
+    const collapsedEl = alertBar.querySelector('[data-alert-collapsed]');
+    const toggleBtns = [...alertBar.querySelectorAll('[data-toggle-alert-bar]')];
+    const viewport = alertBar.querySelector('.top-notice__viewport');
+    const track = alertBar.querySelector('[data-alert-track]');
+    const slides = track ? [...track.querySelectorAll('[data-alert-slide]')] : [];
+    const prevBtn = alertBar.querySelector('[data-alert-prev]');
+    const nextBtn = alertBar.querySelector('[data-alert-next]');
+    const counterEl = alertBar.querySelector('[data-alert-counter]');
+    const autoplayMs = Number(alertBar.dataset.autoplayMs) || 6000;
+
+    let currentIdx = 0;
+    let collapsed = false;
+    let hovered = false;
+    let focusedInside = false;
+    let autoplayTimer = null;
+
+    function stopAutoplay() {
+      if (autoplayTimer !== null) {
+        clearInterval(autoplayTimer);
+        autoplayTimer = null;
+      }
+    }
+
+    function goTo(nextIdx) {
+      if (slides.length <= 1 || !track) return;
+      const total = slides.length;
+      currentIdx = ((nextIdx % total) + total) % total;
+      track.style.transform = `translateX(-${currentIdx * 100}%)`;
+      slides.forEach((slide, i) => {
+        const active = i === currentIdx;
+        slide.classList.toggle('is-active', active);
+        slide.setAttribute('aria-hidden', active ? 'false' : 'true');
+        const link = slide.querySelector('a');
+        if (link) link.setAttribute('tabindex', active ? '0' : '-1');
+      });
+      if (counterEl) {
+        counterEl.textContent = `${currentIdx + 1} / ${total}`;
+      }
+    }
+
+    function startAutoplay() {
+      stopAutoplay();
+      if (collapsed || hovered || focusedInside || document.hidden || slides.length <= 1) {
+        return;
+      }
+      autoplayTimer = setInterval(() => {
+        goTo(currentIdx + 1);
+      }, autoplayMs);
+    }
+
+    function setCollapsed(nextState, persist) {
+      collapsed = Boolean(nextState);
+      alertBar.classList.toggle('is-collapsed', collapsed);
+      if (expandedEl) expandedEl.hidden = collapsed;
+      if (collapsedEl) collapsedEl.hidden = !collapsed;
+      toggleBtns.forEach((btn) => {
+        btn.setAttribute('aria-expanded', String(!collapsed));
+      });
+      if (persist) {
+        try {
+          localStorage.setItem(STORAGE_KEY, collapsed ? '1' : '0');
+        } catch {
+          // ignore storage access errors
+        }
+      }
+      if (collapsed) {
+        stopAutoplay();
+      } else {
+        startAutoplay();
+      }
+    }
+
+    try {
+      if (localStorage.getItem(STORAGE_KEY) === '1') {
+        collapsed = true;
+      }
+    } catch {
+      // ignore storage access errors
+    }
+
+    toggleBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setCollapsed(!collapsed, true);
+      });
+    });
+
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        goTo(currentIdx - 1);
+        startAutoplay();
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        goTo(currentIdx + 1);
+        startAutoplay();
+      });
+    }
+
+    if (slides.length > 1) {
+      alertBar.addEventListener('keydown', (ev) => {
+        if (collapsed) return;
+        if (ev.key === 'ArrowLeft') {
+          ev.preventDefault();
+          goTo(currentIdx - 1);
+          startAutoplay();
+        } else if (ev.key === 'ArrowRight') {
+          ev.preventDefault();
+          goTo(currentIdx + 1);
+          startAutoplay();
+        }
+      });
+
+      if (viewport) {
+        let touchStartX = null;
+        let touchStartY = null;
+        viewport.addEventListener(
+          'touchstart',
+          (ev) => {
+            if (!ev.touches || ev.touches.length !== 1) return;
+            touchStartX = ev.touches[0].clientX;
+            touchStartY = ev.touches[0].clientY;
+          },
+          { passive: true },
+        );
+        viewport.addEventListener(
+          'touchend',
+          (ev) => {
+            if (touchStartX === null || !ev.changedTouches || !ev.changedTouches.length) return;
+            const dx = ev.changedTouches[0].clientX - touchStartX;
+            const dy = ev.changedTouches[0].clientY - touchStartY;
+            touchStartX = null;
+            touchStartY = null;
+            if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
+              goTo(dx < 0 ? currentIdx + 1 : currentIdx - 1);
+              startAutoplay();
+            }
+          },
+          { passive: true },
+        );
+      }
+
+      alertBar.addEventListener('mouseenter', () => {
+        hovered = true;
+        stopAutoplay();
+      });
+      alertBar.addEventListener('mouseleave', () => {
+        hovered = false;
+        startAutoplay();
+      });
+      alertBar.addEventListener('focusin', () => {
+        focusedInside = true;
+        stopAutoplay();
+      });
+      alertBar.addEventListener('focusout', (ev) => {
+        if (!alertBar.contains(ev.relatedTarget)) {
+          focusedInside = false;
+          startAutoplay();
+        }
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopAutoplay();
+        else startAutoplay();
+      });
+    }
+
+    setCollapsed(collapsed, false);
+  }
+
+  // 2. Close language switcher on outside click or Escape
+  const langSwitcher = document.querySelector('.lang-switcher');
+  if (langSwitcher) {
+    document.addEventListener('click', (ev) => {
+      if (!langSwitcher.contains(ev.target)) langSwitcher.removeAttribute('open');
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') langSwitcher.removeAttribute('open');
+    });
+  }
+
+  // 3. Place autocomplete attachment
+  function attachAutocomplete(input, hiddenIdInput) {
+    if (!input || input.dataset.acBound === '1') return;
+    input.dataset.acBound = '1';
+    const wrap = input.closest('.autocomplete-wrap');
+    const list = wrap ? wrap.querySelector('.autocomplete-list') : null;
+    if (!list) return;
+
+    let timer = null;
+    let activeIdx = -1;
+    let items = [];
+
+    function closeList() {
+      list.hidden = true;
+      list.replaceChildren();
+      activeIdx = -1;
+      items = [];
+    }
+
+    function selectItem(place) {
+      input.value = place.label;
+      if (hiddenIdInput) hiddenIdInput.value = place.id || '';
+      input.dataset.placeId = place.id || '';
+      closeList();
+    }
+
+    function renderItems(results) {
+      list.replaceChildren();
+      items = results || [];
+      activeIdx = -1;
+      if (items.length === 0) {
+        list.hidden = true;
+        return;
+      }
+      items.forEach((place, idx) => {
+        const btn = el('button', 'autocomplete-item');
+        btn.type = 'button';
+        btn.setAttribute('role', 'option');
+        btn.appendChild(el('span', '', place.label));
+        const kindLabel =
+          place.source === 'stop'
+            ? tr('stopTypeLabel', 'Stop')
+            : tr('addressTypeLabel', place.kind || 'Address');
+        btn.appendChild(el('span', 'autocomplete-kind', kindLabel));
+        btn.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          selectItem(place);
+        });
+        btn.addEventListener('mouseover', () => {
+          activeIdx = idx;
+        });
+        list.appendChild(btn);
+      });
+      list.hidden = false;
+    }
+
+    input.addEventListener('input', () => {
+      if (hiddenIdInput) hiddenIdInput.value = '';
+      delete input.dataset.placeId;
+      const q = input.value.trim();
+      clearTimeout(timer);
+      if (q.length < 2) {
+        closeList();
+        return;
+      }
+      timer = setTimeout(async () => {
+        try {
+          const res = await fetch(`/api/places/search?q=${encodeURIComponent(q)}&limit=8`);
+          if (!res.ok) return;
+          const data = await res.json();
+          renderItems(data.results || []);
+        } catch {
+          closeList();
+        }
+      }, 220);
+    });
+
+    input.addEventListener('keydown', (ev) => {
+      if (list.hidden || items.length === 0) return;
+      const btns = Array.from(list.querySelectorAll('.autocomplete-item'));
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        activeIdx = (activeIdx + 1) % btns.length;
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        activeIdx = (activeIdx - 1 + btns.length) % btns.length;
+      } else if (ev.key === 'Enter' && activeIdx >= 0) {
+        ev.preventDefault();
+        selectItem(items[activeIdx]);
+        return;
+      } else if (ev.key === 'Escape') {
+        closeList();
+        return;
+      } else {
+        return;
+      }
+      btns.forEach((b, i) => b.classList.toggle('is-highlighted', i === activeIdx));
+    });
+
+    input.addEventListener('blur', () => {
+      setTimeout(closeList, 150);
+    });
+  }
+
+  const fromInput = document.getElementById('from-input');
+  const fromIdInput = document.getElementById('from-id');
+  const toInput = document.getElementById('to-input');
+  const toIdInput = document.getElementById('to-id');
+  attachAutocomplete(fromInput, fromIdInput);
+  attachAutocomplete(toInput, toIdInput);
+  document.querySelectorAll('#via-container .js-place-input').forEach((inp) => attachAutocomplete(inp, null));
+
+  // 4. Swap origin & destination with tactile rotation
+  const swapBtn = document.getElementById('swap-stops-btn');
+  if (swapBtn && fromInput && toInput) {
+    swapBtn.addEventListener('click', () => {
+      swapBtn.classList.add('is-swapping');
+      setTimeout(() => swapBtn.classList.remove('is-swapping'), 260);
+      const tmpVal = fromInput.value;
+      fromInput.value = toInput.value;
+      toInput.value = tmpVal;
+      if (fromIdInput && toIdInput) {
+        const tmpId = fromIdInput.value;
+        fromIdInput.value = toIdInput.value;
+        toIdInput.value = tmpId;
+      }
+    });
+  }
+
+  // 5. Via stops add/remove (max 3)
+  const viaContainer = document.getElementById('via-container');
+  const addViaBtn = document.getElementById('add-via-btn');
+  function syncViaButton() {
+    if (!viaContainer || !addViaBtn) return;
+    const count = viaContainer.querySelectorAll('.via-row').length;
+    addViaBtn.disabled = count >= 3;
+  }
+
+  if (viaContainer) {
+    viaContainer.addEventListener('click', (ev) => {
+      const removeBtn = ev.target.closest('.js-remove-via');
+      if (removeBtn) {
+        removeBtn.closest('.via-row')?.remove();
+        syncViaButton();
+      }
+    });
+  }
+
+  if (addViaBtn && viaContainer) {
+    addViaBtn.addEventListener('click', () => {
+      const idx = viaContainer.querySelectorAll('.via-row').length;
+      if (idx >= 3) return;
+      const row = el('div', 'via-row');
+      row.dataset.viaIndex = String(idx);
+
+      const fg1 = el('div', 'field-group field-group--grow');
+      const lbl1 = el('label', 'field-label', `Via ${idx + 1}`);
+      lbl1.setAttribute('for', `via-input-${idx}`);
+      const acWrap = el('div', 'autocomplete-wrap');
+      const inp = el('input', 'input js-place-input');
+      inp.id = `via-input-${idx}`;
+      inp.type = 'text';
+      inp.name = 'via';
+      inp.autocomplete = 'off';
+      inp.placeholder = fromInput?.placeholder || '';
+      const lb = el('div', 'autocomplete-list');
+      lb.setAttribute('role', 'listbox');
+      lb.hidden = true;
+      acWrap.append(inp, lb);
+      fg1.append(lbl1, acWrap);
+
+      const minsUnit = tr('minsUnit', 'min');
+      const fg2 = el('div', 'field-group field-group--stopover');
+      const lbl2 = el('label', 'field-label', minsUnit);
+      lbl2.setAttribute('for', `via-stopover-${idx}`);
+      const sel = el('select', 'input');
+      sel.id = `via-stopover-${idx}`;
+      sel.name = 'viaStopover';
+      [0, 15, 30, 60].forEach((m) => {
+        const opt = el('option', '', `${m} ${minsUnit}`);
+        opt.value = String(m);
+        sel.appendChild(opt);
+      });
+      fg2.append(lbl2, sel);
+
+      const rmBtn = el('button', 'btn btn--ghost btn--icon js-remove-via', '×');
+      rmBtn.type = 'button';
+      rmBtn.setAttribute('aria-label', 'Remove via stop');
+
+      row.append(fg1, fg2, rmBtn);
+      viaContainer.appendChild(row);
+      attachAutocomplete(inp, null);
+      syncViaButton();
+      inp.focus();
+    });
+  }
+
+  // 6. Now button
+  const nowBtn = document.getElementById('now-btn');
+  const dateInput = document.getElementById('plan-date');
+  const timeInput = document.getElementById('plan-time');
+  if (nowBtn && dateInput && timeInput) {
+    nowBtn.addEventListener('click', () => {
+      const d = new Date();
+      const fmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Vilnius',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+      const parts = Object.fromEntries(fmt.formatToParts(d).map((p) => [p.type, p.value]));
+      dateInput.value = `${parts.year}-${parts.month}-${parts.day}`;
+      timeInput.value = `${parts.hour === '24' ? '00' : parts.hour}:${parts.minute}`;
+    });
+  }
+
+  // 7. Lazy-loaded MapLibre GL + OpenFreeMap
+  let mapInstance = null;
+  let mapAssetsLoaded = false;
+  let activeMarkers = [];
+
+  function loadMapLibreAssets() {
+    if (mapAssetsLoaded) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = '/vendor/maplibre-gl.css';
+      document.head.appendChild(link);
+
+      const script = document.createElement('script');
+      script.src = '/vendor/maplibre-gl.js';
+      script.onload = () => {
+        mapAssetsLoaded = true;
+        resolve();
+      };
+      script.onerror = reject;
+      document.head.appendChild(script);
+    });
+  }
+
+  function buildStopPopupDom(s) {
+    const wrap = el('div', 'map-popup');
+    const titleRow = el('div', 'map-popup__title');
+    if (!s.isCurrent && s.url) {
+      const link = el('a', '', s.stop_name);
+      link.href = s.url;
+      titleRow.appendChild(link);
+    } else {
+      titleRow.appendChild(el('strong', '', s.stop_name));
+    }
+    if (s.isCurrent) {
+      titleRow.appendChild(document.createTextNode(' '));
+      titleRow.appendChild(el('span', 'badge badge--direct', tr('currentStopBadge', 'Selected')));
+    }
+    wrap.appendChild(titleRow);
+    if (s.directionSummary) {
+      wrap.appendChild(el('div', 'map-popup__dir', s.directionSummary));
+    }
+    if (Array.isArray(s.routes) && s.routes.length > 0) {
+      wrap.appendChild(el('div', 'map-popup__routes', `${tr('colRoutes', 'Routes')}: ${s.routes.join(', ')}`));
+    }
+    if (!s.isCurrent && Number.isFinite(s.distanceM) && s.distanceM > 0) {
+      wrap.appendChild(el('div', 'map-popup__dist', `${s.distanceM} m`));
+    }
+    return wrap;
+  }
+
+  function buildJourneyMarkerDom(badgeText, titleText, detailText) {
+    const wrap = el('div', 'map-popup');
+    if (badgeText) wrap.appendChild(el('span', 'badge badge--direct', badgeText));
+    wrap.appendChild(el('strong', '', titleText));
+    if (detailText) wrap.appendChild(el('div', 'map-popup__dir', detailText));
+    return wrap;
+  }
+
+  let stopLayerClickBound = false;
+
+  async function ensureMapAndRender(featureCollection, markers = [], mapOpts = {}) {
+    const shell = document.getElementById('planner-map-shell');
+    const canvas = document.getElementById('planner-map');
+    const toggleBtn = document.getElementById('toggle-map-btn');
+    if (!shell || !canvas) return;
+
+    shell.hidden = false;
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+
+    await loadMapLibreAssets();
+    if (!window.maplibregl) return;
+
+    const initCenter = Array.isArray(mapOpts.focusCenter) ? mapOpts.focusCenter : [25.28, 54.78];
+    const initZoom = Number.isFinite(mapOpts.focusZoom) ? mapOpts.focusZoom : 10.5;
+
+    if (!mapInstance) {
+      mapInstance = new window.maplibregl.Map({
+        container: 'planner-map',
+        style: OPENFREEMAP_STYLE,
+        center: initCenter,
+        zoom: initZoom,
+        maxBounds: VILNIUS_BOUNDS,
+      });
+      mapInstance.addControl(new window.maplibregl.NavigationControl(), 'top-right');
+      await new Promise((res) => mapInstance.on('load', res));
+    }
+
+    const emptyFc = { type: 'FeatureCollection', features: [] };
+    const stopPointsFc = mapOpts.stopPoints || emptyFc;
+
+    const sourceId = 'vrap-route-lines';
+    if (mapInstance.getSource(sourceId)) {
+      mapInstance.getSource(sourceId).setData(featureCollection);
+    } else {
+      mapInstance.addSource(sourceId, { type: 'geojson', data: featureCollection });
+      mapInstance.addLayer({
+        id: 'vrap-route-casing',
+        type: 'line',
+        source: sourceId,
+        filter: ['!=', ['get', 'kind'], 'walk'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#FFFFFF',
+          'line-width': 8,
+          'line-opacity': 0.9,
+        },
+      });
+      mapInstance.addLayer({
+        id: 'vrap-route-lines-layer',
+        type: 'line',
+        source: sourceId,
+        filter: ['!=', ['get', 'kind'], 'walk'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['coalesce', ['get', 'color'], '#0E4D44'],
+          'line-width': 5,
+          'line-opacity': 0.95,
+        },
+      });
+      mapInstance.addLayer({
+        id: 'vrap-route-walk-layer',
+        type: 'line',
+        source: sourceId,
+        filter: ['==', ['get', 'kind'], 'walk'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#B45309',
+          'line-width': 3.5,
+          'line-dasharray': [2, 2],
+          'line-opacity': 0.95,
+        },
+      });
+    }
+
+    const stopsSourceId = 'vrap-route-stops';
+    if (mapInstance.getSource(stopsSourceId)) {
+      mapInstance.getSource(stopsSourceId).setData(stopPointsFc);
+    } else {
+      mapInstance.addSource(stopsSourceId, { type: 'geojson', data: stopPointsFc });
+      mapInstance.addLayer({
+        id: 'vrap-route-stops-layer',
+        type: 'circle',
+        source: stopsSourceId,
+        paint: {
+          'circle-radius': 4.5,
+          'circle-color': ['coalesce', ['get', 'color'], '#0E4D44'],
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#FFFFFF',
+        },
+      });
+    }
+
+    if (!stopLayerClickBound) {
+      stopLayerClickBound = true;
+      mapInstance.on('click', 'vrap-route-stops-layer', (ev) => {
+        const feat = ev.features && ev.features[0];
+        if (!feat || !feat.geometry?.coordinates) return;
+        const p = feat.properties || {};
+        const popNode = buildJourneyMarkerDom(p.routeLabel || '', p.stopName || '', p.departureHm || '');
+        new window.maplibregl.Popup({ offset: 10 })
+          .setLngLat(feat.geometry.coordinates)
+          .setDOMContent(popNode)
+          .addTo(mapInstance);
+      });
+      mapInstance.on('mouseenter', 'vrap-route-stops-layer', () => {
+        mapInstance.getCanvas().style.cursor = 'pointer';
+      });
+      mapInstance.on('mouseleave', 'vrap-route-stops-layer', () => {
+        mapInstance.getCanvas().style.cursor = '';
+      });
+    }
+
+    activeMarkers.forEach((mk) => mk.remove());
+    activeMarkers = [];
+
+    const bounds = new window.maplibregl.LngLatBounds();
+    let hasBounds = false;
+    (featureCollection.features || []).forEach((f) => {
+      (f.geometry?.coordinates || []).forEach((c) => {
+        bounds.extend(c);
+        hasBounds = true;
+      });
+    });
+
+    const fitSubset = Array.isArray(mapOpts.fitMarkers) && mapOpts.fitMarkers.length > 0 ? mapOpts.fitMarkers : markers;
+    fitSubset.forEach((m) => {
+      if (Number.isFinite(m.lon) && Number.isFinite(m.lat)) {
+        bounds.extend([m.lon, m.lat]);
+        hasBounds = true;
+      }
+    });
+
+    markers.forEach((m) => {
+      if (Number.isFinite(m.lon) && Number.isFinite(m.lat)) {
+        const popup = new window.maplibregl.Popup({ offset: 18 });
+        if (m.popupDom) {
+          popup.setDOMContent(m.popupDom);
+        } else {
+          popup.setText(m.label || '');
+        }
+        const marker = new window.maplibregl.Marker({
+          color: m.color || '#B41F24',
+          scale: m.scale || 1,
+        })
+          .setLngLat([m.lon, m.lat])
+          .setPopup(popup)
+          .addTo(mapInstance);
+        if (m.openPopup) marker.togglePopup();
+        activeMarkers.push(marker);
+      }
+    });
+
+    if (Array.isArray(mapOpts.focusCenter) && (!Array.isArray(mapOpts.fitMarkers) || mapOpts.fitMarkers.length <= 1)) {
+      mapInstance.jumpTo({ center: mapOpts.focusCenter, zoom: initZoom });
+    } else if (hasBounds) {
+      mapInstance.fitBounds(bounds, {
+        padding: mapOpts.padding ?? 42,
+        maxZoom: mapOpts.maxZoom ?? 14,
+      });
+    }
+    mapInstance.resize();
+  }
+
+  function renderItineraryOptionSwitcher(activeIdx) {
+    const switcher = document.getElementById('map-option-switcher');
+    const total = Array.isArray(pageData.itineraries) ? pageData.itineraries.length : 0;
+    if (!switcher) return;
+    switcher.replaceChildren();
+    if (total <= 1) {
+      switcher.hidden = true;
+      return;
+    }
+    pageData.itineraries.forEach((it, idx) => {
+      const btn = el(
+        'button',
+        `map-option-btn${idx === activeIdx ? ' is-active' : ''}`,
+        `${tr('mapOptionLabel', 'Option {num}', { num: idx + 1 })} (${it.departureHm}→${it.arrivalHm})`,
+      );
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', idx === activeIdx ? 'true' : 'false');
+      btn.addEventListener('click', () => renderItineraryOnMap(idx));
+      switcher.appendChild(btn);
+    });
+    switcher.hidden = false;
+  }
+
+  function renderItineraryOnMap(idx) {
+    const itins = Array.isArray(pageData.itineraries) ? pageData.itineraries : [];
+    const itin = itins[idx];
+    const summaryEl = document.getElementById('map-route-summary');
+    document.querySelectorAll('.itinerary-card').forEach((card) => {
+      card.classList.toggle('is-map-selected', Number(card.dataset.itineraryIndex) === idx);
+    });
+    renderItineraryOptionSwitcher(idx);
+
+    if (!itin) {
+      if (summaryEl) summaryEl.textContent = '';
+      ensureMapAndRender({ type: 'FeatureCollection', features: [] }, []);
+      return;
+    }
+
+    const transitLegs = (itin.legs || []).filter((l) => l.mode === 'bus');
+    if (summaryEl) {
+      const routeChain = transitLegs
+        .map((l) => (l.vehicleKind === 'trolleybus' ? `T${l.routeShortName}` : l.routeShortName))
+        .join(' → ');
+      summaryEl.textContent = `${itin.departureHm}–${itin.arrivalHm}${routeChain ? ` · ${routeChain}` : ''} · ${itin.distanceKm} km`;
+    }
+
+    const features = [];
+    const stopPoints = [];
+    const markers = [];
+
+    itin.legs.forEach((leg) => {
+      if (leg.mode === 'bus') {
+        const isTrolley = leg.vehicleKind === 'trolleybus' || Number(leg.routeType) === 800;
+        const color = isTrolley ? '#B41F24' : leg.isCityConnector ? '#1D4ED8' : '#0E4D44';
+        const coords =
+          Array.isArray(leg.shapeGeoJson?.coordinates) && leg.shapeGeoJson.coordinates.length >= 2
+            ? leg.shapeGeoJson.coordinates
+            : (leg.stops || []).filter((s) => Number.isFinite(s.lon) && Number.isFinite(s.lat)).map((s) => [s.lon, s.lat]);
+
+        if (coords.length >= 2) {
+          features.push({
+            type: 'Feature',
+            properties: { color, kind: 'transit', mode: leg.vehicleKind || 'bus' },
+            geometry: { type: 'LineString', coordinates: coords },
+          });
+        }
+        const routeBadgeLabel = isTrolley
+          ? tr('rideTrolleybusLeg', 'Trolleybus No. {route}', { route: leg.routeShortName })
+          : tr('rideLeg', 'Bus No. {route}', { route: leg.routeShortName });
+        (leg.stops || []).forEach((s) => {
+          if (Number.isFinite(s.lon) && Number.isFinite(s.lat)) {
+            stopPoints.push({
+              type: 'Feature',
+              properties: {
+                stopName: s.stopName,
+                departureHm: s.departureHm || s.arrivalHm || '',
+                color,
+                routeLabel: routeBadgeLabel,
+              },
+              geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+            });
+          }
+        });
+      } else if (leg.mode === 'walk' || leg.mode === 'transfer') {
+        const coords = leg.shapeGeoJson?.coordinates;
+        if (
+          Array.isArray(coords) &&
+          coords.length >= 2 &&
+          (coords[0][0] !== coords[coords.length - 1][0] || coords[0][1] !== coords[coords.length - 1][1])
+        ) {
+          features.push({
+            type: 'Feature',
+            properties: { color: '#B45309', kind: 'walk', mode: leg.mode },
+            geometry: { type: 'LineString', coordinates: coords },
+          });
+        }
+      }
+    });
+
+    if (transitLegs.length > 0) {
+      const firstStop = transitLegs[0].stops?.[0];
+      const lastLeg = transitLegs[transitLegs.length - 1];
+      const lastStop = lastLeg.stops?.[lastLeg.stops.length - 1];
+      if (firstStop && Number.isFinite(firstStop.lat) && Number.isFinite(firstStop.lon)) {
+        markers.push({
+          lat: firstStop.lat,
+          lon: firstStop.lon,
+          color: '#0E4D44',
+          scale: 1.15,
+          popupDom: buildJourneyMarkerDom(
+            tr('mapStartLabel', 'Start'),
+            firstStop.stopName,
+            `${transitLegs[0].departureHm} · ${transitLegs[0].routeShortName}`,
+          ),
+        });
+      }
+      for (let tIdx = 0; tIdx < transitLegs.length - 1; tIdx += 1) {
+        const curLast = transitLegs[tIdx].stops?.[transitLegs[tIdx].stops.length - 1];
+        if (curLast && Number.isFinite(curLast.lat) && Number.isFinite(curLast.lon)) {
+          const nextLeg = transitLegs[tIdx + 1];
+          markers.push({
+            lat: curLast.lat,
+            lon: curLast.lon,
+            color: '#D97706',
+            scale: 1.0,
+            popupDom: buildJourneyMarkerDom(
+              tr('mapTransferLabel', 'Transfer'),
+              curLast.stopName,
+              `${transitLegs[tIdx].routeShortName} → ${nextLeg.routeShortName} (${nextLeg.departureHm})`,
+            ),
+          });
+        }
+      }
+      if (lastStop && Number.isFinite(lastStop.lat) && Number.isFinite(lastStop.lon)) {
+        markers.push({
+          lat: lastStop.lat,
+          lon: lastStop.lon,
+          color: '#B41F24',
+          scale: 1.15,
+          popupDom: buildJourneyMarkerDom(
+            tr('mapEndLabel', 'Destination'),
+            lastStop.stopName,
+            `${lastLeg.arrivalHm} · ${lastLeg.routeShortName}`,
+          ),
+        });
+      }
+    }
+
+    ensureMapAndRender(
+      { type: 'FeatureCollection', features },
+      markers,
+      {
+        stopPoints: { type: 'FeatureCollection', features: stopPoints },
+        padding: 48,
+        maxZoom: 14.5,
+      },
+    );
+  }
+
+  const toggleMapBtn = document.getElementById('toggle-map-btn');
+  const hideMapBtn = document.getElementById('hide-map-btn');
+  const fitNearbyBtn = document.getElementById('fit-nearby-btn');
+  const mapShell = document.getElementById('planner-map-shell');
+
+  function buildStopMapMarkers() {
+    const stops =
+      Array.isArray(pageData.nearbyStops) && pageData.nearbyStops.length > 0
+        ? pageData.nearbyStops
+        : pageData.stop
+          ? [{ ...pageData.stop, isCurrent: true, isSameName: true, distanceM: 0 }]
+          : [];
+    return stops.map((s) => ({
+      lat: s.stop_lat,
+      lon: s.stop_lon,
+      distanceM: s.distanceM ?? 0,
+      label: s.stop_name,
+      color: s.isCurrent ? '#B41F24' : s.isSameName ? '#0E4D44' : '#1D4ED8',
+      scale: s.isCurrent ? 1.2 : s.isSameName ? 1.0 : 0.92,
+      openPopup: Boolean(s.isCurrent && window.innerWidth >= 768),
+      popupDom: buildStopPopupDom(s),
+    }));
+  }
+
+  function openContextMap(showAllNearby = false) {
+    if (pageData.page === 'route') {
+      const fc = pageData.shapesGeoJson || { type: 'FeatureCollection', features: [] };
+      const stops = (pageData.stops || []).map((s) => ({ lat: s.stop_lat, lon: s.stop_lon, label: s.stop_name }));
+      ensureMapAndRender(fc, stops.slice(0, 2));
+    } else if (pageData.page === 'stop' && pageData.stop) {
+      const markers = buildStopMapMarkers();
+      const closeSubset = showAllNearby ? markers : markers.filter((m) => m.distanceM <= 900);
+      ensureMapAndRender(
+        { type: 'FeatureCollection', features: [] },
+        markers,
+        {
+          fitMarkers: closeSubset.length > 1 ? closeSubset : markers.slice(0, 1),
+          focusCenter: [pageData.stop.stop_lon, pageData.stop.stop_lat],
+          focusZoom: 16,
+          padding: 54,
+          maxZoom: 16.5,
+        },
+      );
+    } else if (pageData.page === 'contacts' && Array.isArray(pageData.locations)) {
+      const contactMarkers = pageData.locations.map((loc) => ({
+        lat: loc.lat,
+        lon: loc.lon,
+        color: loc.key === 'depot' ? '#B41F24' : '#0E4D44',
+        scale: 1.2,
+        openPopup: loc.key === 'admin' && window.innerWidth >= 768,
+        popupDom: buildJourneyMarkerDom(loc.title || '', loc.address || '', loc.hours || ''),
+      }));
+      ensureMapAndRender(
+        { type: 'FeatureCollection', features: [] },
+        contactMarkers,
+        { fitMarkers: contactMarkers, padding: 60, maxZoom: 14.5 },
+      );
+    } else {
+      renderItineraryOnMap(0);
+    }
+  }
+
+  if ((pageData.page === 'stop' || pageData.page === 'contacts') && mapShell) {
+    openContextMap(false);
+  } else if (
+    pageData.page === 'planner' &&
+    Array.isArray(pageData.itineraries) &&
+    pageData.itineraries.length > 0 &&
+    mapShell
+  ) {
+    renderItineraryOnMap(0);
+  }
+  if (fitNearbyBtn && pageData.page === 'stop') {
+    fitNearbyBtn.addEventListener('click', () => openContextMap(true));
+  }
+
+  if (toggleMapBtn && mapShell) {
+    toggleMapBtn.addEventListener('click', () => {
+      if (mapShell.hidden) {
+        openContextMap();
+      } else {
+        mapShell.hidden = true;
+        toggleMapBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+  if (hideMapBtn && mapShell) {
+    hideMapBtn.addEventListener('click', () => {
+      mapShell.hidden = true;
+      if (toggleMapBtn) toggleMapBtn.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  document.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('.js-show-itinerary-map');
+    if (btn) {
+      const idx = Number.parseInt(btn.dataset.itineraryIndex || '0', 10) || 0;
+      renderItineraryOnMap(idx);
+      mapShell?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  });
+
+  // 8. Progressive planner AJAX submit
+  const plannerForm = document.getElementById('planner-form');
+  const resultsEl = document.getElementById('planner-results');
+
+  function buildItineraryCardDom(itin, idx) {
+    const minsUnit = tr('minsUnit', 'min');
+    const card = el('article', 'card itinerary-card');
+    card.dataset.itineraryIndex = String(idx);
+
+    const header = el('header', 'itinerary-card__header');
+    const times = el('div', 'itinerary-card__times tabular-nums');
+    times.append(
+      el('strong', '', itin.departureHm),
+      document.createTextNode(' → '),
+      el('strong', '', itin.arrivalHm),
+      document.createTextNode(' '),
+      el('span', 'itinerary-card__duration', `(${itin.durationMin} ${minsUnit})`),
+    );
+    const badges = el('div', 'itinerary-card__badges');
+    const transferText =
+      itin.transfers === 0
+        ? tr('directBadge', 'Direct')
+        : tr('transfersBadge', 'Transfers: {count}', { count: itin.transfers });
+    badges.append(el('span', itin.transfers === 0 ? 'badge badge--direct' : 'badge badge--transfer', transferText));
+    if (itin.includesCityConnector) {
+      badges.append(el('span', 'badge badge--city-connector', tr('cityConnectorBadge', 'Vilnius City (JUDU)')));
+    }
+    badges.append(el('span', 'itinerary-card__dist tabular-nums', `${itin.distanceKm} km`));
+    header.append(times, badges);
+
+    const routesStrip = el('div', 'itinerary-card__routes');
+    itin.legs
+      .filter((l) => l.mode === 'bus')
+      .forEach((l) => {
+        const pill = el('span', 'route-pill', l.routeShortName);
+        if (/^[0-9a-fA-F]{6}$/.test(String(l.routeColor || ''))) {
+          pill.style.background = `#${l.routeColor}`;
+        }
+        routesStrip.appendChild(pill);
+      });
+
+    const legList = el('ol', 'leg-list');
+    itin.legs.forEach((leg) => {
+      const li = el('li', `leg-item leg-item--${leg.mode}`);
+      li.appendChild(el('span', 'leg-time tabular-nums', `${leg.departureHm}–${leg.arrivalHm}`));
+      if (leg.mode === 'bus') {
+        const head = el('div', 'leg-bus-head');
+        const rideText =
+          leg.vehicleKind === 'trolleybus'
+            ? tr('rideTrolleybusLeg', 'Trolleybus No. {route}', { route: leg.routeShortName })
+            : tr('rideLeg', 'Bus No. {route}', { route: leg.routeShortName });
+        const link = el('a', 'route-pill', rideText);
+        link.href = `/${encodeURIComponent(lang)}/route/${encodeURIComponent(leg.routeId)}`;
+        head.appendChild(link);
+        if (leg.isCityConnector) {
+          head.appendChild(el('span', 'badge badge--city-connector', tr('cityConnectorBadge', 'Vilnius City (JUDU)')));
+        }
+        head.appendChild(el('span', 'leg-headsign', `${leg.fromName} → ${leg.toName}`));
+        li.appendChild(head);
+        const stopsCountLeg = Math.max(1, (Array.isArray(leg.stops) ? leg.stops.length : 2) - 1);
+        li.appendChild(
+          el(
+            'p',
+            'leg-guidance',
+            tr('boardGuidance', 'Board at {from} · {stops} stops · Get off at {to}', {
+              from: leg.fromName,
+              headsign: leg.headsign || leg.toName,
+              stops: stopsCountLeg,
+              to: leg.toName,
+            }),
+          ),
+        );
+      } else if (leg.mode === 'stopover') {
+        li.appendChild(
+          el(
+            'span',
+            'leg-desc',
+            tr('stopoverAt', 'Stopover at {stop} ({minutes} min)', {
+              stop: leg.placeName,
+              minutes: leg.durationMin,
+            }),
+          ),
+        );
+      } else if (leg.mode === 'transfer') {
+        li.appendChild(
+          el(
+            'span',
+            'leg-desc',
+            `${tr('transferLabel', 'Transfer')}: ${leg.fromName} → ${leg.toName} (${leg.durationMin} ${minsUnit})`,
+          ),
+        );
+        const meters = Math.round(Number(leg.distanceKm || 0) * 1000);
+        const guidanceText =
+          leg.fromName === leg.toName && Number(leg.distanceKm || 0) < 0.04
+            ? tr('transferSameStopGuidance', 'Transfer at {from} (wait {minutes} min)', {
+                from: leg.fromName,
+                minutes: leg.durationMin,
+              })
+            : tr('transferGuidance', 'Transfer at {from} → {to} ({meters} m, wait {minutes} min)', {
+                from: leg.fromName,
+                to: leg.toName,
+                meters,
+                minutes: leg.durationMin,
+              });
+        li.appendChild(el('p', 'leg-guidance', guidanceText));
+      } else {
+        const meters = Math.round(Number(leg.distanceKm || 0) * 1000);
+        li.appendChild(
+          el(
+            'span',
+            'leg-desc',
+            `${tr('walkLeg', 'Walk {minutes} min ({meters} m)', { minutes: leg.durationMin, meters })}: ${leg.fromName} → ${leg.toName}`,
+          ),
+        );
+      }
+      legList.appendChild(li);
+    });
+
+    const footer = el('footer', 'itinerary-card__footer');
+    const fare = el('div', 'fare-strip tabular-nums');
+    const fullRow = el('span', '', '');
+    fullRow.append(el('strong', '', `${tr('fullFare', 'Full fare')}: `), document.createTextNode(`${Number(itin.fare?.full || 0).toFixed(2)} €`));
+    fare.append(
+      fullRow,
+      el('span', '', `${tr('halfFare', '50%')}: ${Number(itin.fare?.discount50 || 0).toFixed(2)} €`),
+      el('span', '', `${tr('discount80', '80%')}: ${Number(itin.fare?.discount80 || 0).toFixed(2)} €`),
+      el('span', '', `${tr('studentFare', 'Student')}: ${Number(itin.fare?.student || 0).toFixed(2)} €`),
+    );
+    if (itin.includesCityConnector) {
+      fare.appendChild(
+        el('p', 'fare-note', tr('vrapFareOnlyNote', 'VRAP fare only; separate Vilnius City (JUDU) ticket applies.')),
+      );
+    }
+    const mapBtn = el('button', 'btn btn--secondary btn--sm js-show-itinerary-map', tr('viewOnMap', 'Map'));
+    mapBtn.type = 'button';
+    mapBtn.dataset.itineraryIndex = String(idx);
+    footer.append(fare, mapBtn);
+
+    if (itin.includesCityConnector) {
+      const juduBox = el('div', 'judu-guidance-box');
+      juduBox.appendChild(el('p', 'judu-guidance-box__text', tr('juduGuidanceHint', 'Separate city ticket applies.')));
+      const schemaLink = el(
+        'a',
+        'judu-schema-link',
+        `${tr('juduSchemaLink', 'Vilnius City public transit map (JUDU)')} ↗`,
+      );
+      schemaLink.href = 'https://judu.lt/viesojo-transporto-keleiviams/marsrutu-tvarkarasciai/viesojo-transporto-schema/';
+      schemaLink.target = '_blank';
+      schemaLink.rel = 'noopener noreferrer';
+      juduBox.appendChild(schemaLink);
+      card.append(header, routesStrip, legList, juduBox, footer);
+    } else {
+      card.append(header, routesStrip, legList, footer);
+    }
+    return card;
+  }
+
+  if (plannerForm && resultsEl) {
+    plannerForm.addEventListener('submit', async (ev) => {
+      if (!window.fetch) return;
+      ev.preventDefault();
+
+      const params = new URLSearchParams();
+      const fromVal = (fromIdInput?.value || fromInput?.value || '').trim();
+      const toVal = (toIdInput?.value || toInput?.value || '').trim();
+      if (!fromVal || !toVal) return;
+      params.set('from', fromVal);
+      params.set('to', toVal);
+
+      const viaRows = Array.from(viaContainer?.querySelectorAll('.via-row') || []);
+      viaRows.forEach((row) => {
+        const inp = row.querySelector('.js-place-input');
+        const sel = row.querySelector('select[name="viaStopover"]');
+        const val = (inp?.dataset?.placeId || inp?.value || '').trim();
+        if (val) {
+          params.append('via', val);
+          params.append('viaStopover', sel?.value || '0');
+        }
+      });
+
+      const mode = plannerForm.querySelector('input[name="mode"]:checked')?.value || 'depart_at';
+      params.set('mode', mode);
+      if (dateInput?.value) params.set('date', dateInput.value);
+      if (timeInput?.value) params.set('timeHm', timeInput.value);
+
+      resultsEl.hidden = false;
+      resultsEl.replaceChildren(el('div', 'card', tr('loading', 'Searching for the best connections...')));
+
+      try {
+        const res = await fetch(`/api/plan?${params.toString()}`);
+        const data = await res.json();
+        pageData.itineraries = data.itineraries || [];
+
+        const browserUrl = new URL(window.location.href);
+        browserUrl.search = params.toString();
+        window.history.replaceState({}, '', browserUrl.toString());
+
+        resultsEl.replaceChildren();
+        if (!data.ok || !data.itineraries || data.itineraries.length === 0) {
+          const empty = el('div', 'card empty-state');
+          empty.appendChild(el('h2', '', tr('noRoutesTitle', 'No routes found')));
+          const hint = tr('noRoutesHint', '');
+          if (hint) empty.appendChild(el('p', '', hint));
+          resultsEl.appendChild(empty);
+          if (mapShell) {
+            mapShell.hidden = true;
+            if (toggleMapBtn) toggleMapBtn.setAttribute('aria-expanded', 'false');
+          }
+          return;
+        }
+        const isFallback = Boolean(data.fallbackApplied);
+        const summaryPrefix = isFallback && data.date ? `${data.date} · ` : '';
+        const sectionHead = el('div', 'section-head');
+        sectionHead.append(
+          el('h2', '', tr('resultsHeading', 'Journey options')),
+          el('span', 'tabular-nums', `${summaryPrefix}${data.from?.label || fromInput?.value || fromVal} → ${data.to?.label || toInput?.value || toVal}`),
+        );
+        const list = el('div', 'itinerary-list');
+        data.itineraries.forEach((it, idx) => list.appendChild(buildItineraryCardDom(it, idx)));
+        if (isFallback) {
+          const isTomorrow = Number(data.fallbackDaysAhead) === 1;
+          const vars = {
+            date: data.date || '',
+            requestedDate: data.requestedDate || '',
+            requestedTime: data.requestedTimeHm || '',
+          };
+          const banner = el('div', 'card fallback-date-banner');
+          banner.setAttribute('role', 'status');
+          const head = el('div', 'fallback-date-banner__head');
+          head.appendChild(
+            el(
+              'span',
+              'fallback-date-banner__badge',
+              tr(
+                isTomorrow ? 'nextDayTomorrowTitle' : 'nextDayFutureTitle',
+                isTomorrow ? `Showing tomorrow's departures (${vars.date})` : `Showing next operating day (${vars.date})`,
+                vars,
+              ),
+            ),
+          );
+          const body = el(
+            'p',
+            'fallback-date-banner__body',
+            tr(
+              isTomorrow ? 'nextDayTomorrowBody' : 'nextDayFutureBody',
+              `Showing trips for ${vars.date}.`,
+              vars,
+            ),
+          );
+          banner.append(head, body);
+          resultsEl.append(sectionHead, banner, list);
+        } else {
+          resultsEl.append(sectionHead, list);
+        }
+        if (mapShell) {
+          renderItineraryOnMap(0);
+        }
+      } catch {
+        plannerForm.submit();
+      }
+    });
+  }
+
+  // 9. Routes live client-side filter
+  const routesSearch = document.querySelector('.js-route-filter');
+  const routesGrid = document.getElementById('routes-grid');
+  const routesCountLabel = document.getElementById('routes-count-label');
+  if (routesSearch && routesGrid) {
+    routesSearch.addEventListener('input', () => {
+      const q = routesSearch.value.trim().toLowerCase();
+      let visible = 0;
+      routesGrid.querySelectorAll('.js-route-row').forEach((row) => {
+        const hay = row.dataset.search || '';
+        const match = !q || hay.includes(q);
+        row.hidden = !match;
+        if (match) visible += 1;
+      });
+      if (routesCountLabel) routesCountLabel.textContent = String(visible);
+    });
+  }
+
+  // 10. Copy helpers (stop links, copy-target code blocks, inline copy-text buttons)
+  async function writeClipboardText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  }
+
+  function flashCopiedState(btn) {
+    const labelTarget = btn.querySelector('span:last-child') || btn;
+    const orig = labelTarget.textContent;
+    labelTarget.textContent = btn.dataset.copiedLabel || tr('copiedBtn', 'Copied!');
+    setTimeout(() => {
+      labelTarget.textContent = orig;
+    }, 2000);
+  }
+
+  document.querySelectorAll('.js-copy-link').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await writeClipboardText(btn.dataset.copyUrl || window.location.href);
+        flashCopiedState(btn);
+      } catch {
+        // ignore clipboard error
+      }
+    });
+  });
+
+  document.querySelectorAll('.js-copy-target').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const target = document.getElementById(btn.dataset.copyTarget || '');
+      if (!target) return;
+      try {
+        await writeClipboardText(target.textContent || '');
+        flashCopiedState(btn);
+      } catch {
+        // ignore clipboard error
+      }
+    });
+  });
+
+  document.querySelectorAll('.js-copy-text').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await writeClipboardText(btn.dataset.copyText || '');
+        flashCopiedState(btn);
+      } catch {
+        // ignore clipboard error
+      }
+    });
+  });
+
+  // 11. Winter snowfall canvas (lightweight, opt-outable, pauses when tab hidden)
+  const snowCanvas = document.getElementById('winter-snow-canvas');
+  const snowToggleBtn = document.getElementById('snow-toggle-btn');
+  if (snowCanvas && snowCanvas.getContext) {
+    const ctx = snowCanvas.getContext('2d');
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let storedPref = null;
+    try {
+      storedPref = localStorage.getItem('vrap_winter_snow');
+    } catch {
+      storedPref = null;
+    }
+    let snowEnabled = storedPref !== null ? storedPref === '1' : true;
+    const speedFactor = reduceMotion ? 0.45 : 1;
+    let rafId = 0;
+    const flakes = [];
+
+    function seedFlake(w, h, randomY) {
+      return {
+        x: Math.random() * w,
+        y: randomY ? Math.random() * h : -6,
+        r: 2.0 + Math.random() * 2.6,
+        vy: 0.45 + Math.random() * 0.75,
+        vx: -0.25 + Math.random() * 0.5,
+      };
+    }
+
+    function syncSnowToggleUi() {
+      if (!snowToggleBtn) return;
+      snowToggleBtn.setAttribute('aria-pressed', snowEnabled ? 'true' : 'false');
+      const labelSpan = snowToggleBtn.querySelector('span:last-child');
+      if (labelSpan) {
+        labelSpan.textContent = snowEnabled ? tr('snowToggleOn', 'Snow: On') : tr('snowToggleOff', 'Snow: Off');
+      }
+    }
+
+    function resizeSnow() {
+      const rect = snowCanvas.getBoundingClientRect();
+      const w = Math.max(rect.width || 0, 320);
+      const h = Math.max(rect.height || 0, 200);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      snowCanvas.width = Math.max(1, Math.floor(w * dpr));
+      snowCanvas.height = Math.max(1, Math.floor(h * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const targetCount = window.innerWidth < 768 ? 44 : 68;
+      if (flakes.length > targetCount) flakes.length = targetCount;
+      while (flakes.length < targetCount) {
+        flakes.push(seedFlake(w, h, true));
+      }
+      for (const f of flakes) {
+        if (f.x > w + 6) f.x = Math.random() * w;
+        if (f.y > h + 6) f.y = Math.random() * h;
+      }
+    }
+
+    function drawSnowFrame() {
+      if (!snowEnabled || document.hidden) {
+        rafId = 0;
+        return;
+      }
+      const w = snowCanvas.clientWidth || 320;
+      const h = snowCanvas.clientHeight || 200;
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+      ctx.strokeStyle = 'rgba(14, 77, 68, 0.24)';
+      ctx.lineWidth = 0.85;
+      for (const f of flakes) {
+        f.y += f.vy * speedFactor;
+        f.x += f.vx * speedFactor;
+        if (f.y > h + 6) {
+          f.y = -6;
+          f.x = Math.random() * w;
+        }
+        if (f.x < -6) f.x = w + 6;
+        if (f.x > w + 6) f.x = -6;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        if (f.r >= 3.4) {
+          const arm = f.r * 1.45;
+          ctx.beginPath();
+          for (let k = 0; k < 3; k += 1) {
+            const ang = (Math.PI / 3) * k;
+            const dx = Math.cos(ang) * arm;
+            const dy = Math.sin(ang) * arm;
+            ctx.moveTo(f.x - dx, f.y - dy);
+            ctx.lineTo(f.x + dx, f.y + dy);
+          }
+          ctx.stroke();
+        }
+      }
+      rafId = window.requestAnimationFrame(drawSnowFrame);
+    }
+
+    function updateSnowState() {
+      syncSnowToggleUi();
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (!snowEnabled) {
+        ctx.clearRect(0, 0, snowCanvas.clientWidth || 320, snowCanvas.clientHeight || 200);
+        return;
+      }
+      resizeSnow();
+      rafId = window.requestAnimationFrame(drawSnowFrame);
+    }
+
+    if (typeof window.ResizeObserver === 'function' && snowCanvas.parentElement) {
+      const snowRo = new window.ResizeObserver(() => {
+        if (snowEnabled) resizeSnow();
+      });
+      snowRo.observe(snowCanvas.parentElement);
+    } else {
+      window.addEventListener('resize', () => {
+        if (snowEnabled) resizeSnow();
+      });
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && snowEnabled && !rafId) {
+        rafId = window.requestAnimationFrame(drawSnowFrame);
+      }
+    });
+    if (snowToggleBtn) {
+      snowToggleBtn.addEventListener('click', () => {
+        snowEnabled = !snowEnabled;
+        try {
+          localStorage.setItem('vrap_winter_snow', snowEnabled ? '1' : '0');
+        } catch {
+          // ignore
+        }
+        updateSnowState();
+      });
+    }
+    updateSnowState();
+  }
+
+  // 12. Interactive miniature winter bus toast
+  const busEggBtn = document.querySelector('.winter-bus-btn');
+  const busEggToast = document.getElementById('winter-bus-toast');
+  if (busEggBtn && busEggToast) {
+    let toastTimer = null;
+    busEggBtn.addEventListener('click', () => {
+      busEggBtn.classList.add('is-honking');
+      busEggToast.textContent = busEggBtn.dataset.greeting || tr('busTrackGreeting', 'Beep beep!');
+      busEggToast.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        busEggBtn.classList.remove('is-honking');
+        busEggToast.hidden = true;
+      }, 4200);
+    });
+  }
+
+  // 13. Quick popular route presets & recent searches (localStorage)
+  const recentStorageName = 'vrap_recent_searches';
+  const recentBar = document.getElementById('recent-searches-bar');
+
+  function loadRecentSearches() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(recentStorageName) || '[]');
+      return Array.isArray(parsed) ? parsed.slice(0, 4) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function renderRecentSearches() {
+    if (!recentBar || !fromInput || !toInput || !plannerForm) return;
+    const list = loadRecentSearches();
+    recentBar.replaceChildren();
+    if (list.length === 0) {
+      recentBar.hidden = true;
+      return;
+    }
+    recentBar.appendChild(el('span', 'quick-routes__label', `${tr('recentSearches', 'Recent searches')}:`));
+    for (const item of list) {
+      const btn = el('button', 'quick-route-chip', `${item.from} → ${item.to}`);
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        fromInput.value = item.from;
+        if (fromIdInput) fromIdInput.value = item.fromId || '';
+        toInput.value = item.to;
+        if (toIdInput) toIdInput.value = item.toId || '';
+        if (typeof plannerForm.requestSubmit === 'function') plannerForm.requestSubmit();
+        else plannerForm.submit();
+      });
+      recentBar.appendChild(btn);
+    }
+    recentBar.hidden = false;
+  }
+
+  function recordRecentSearch(fromLabel, fromId, toLabel, toId) {
+    if (!fromLabel || !toLabel) return;
+    const list = loadRecentSearches().filter((x) => !(x.from === fromLabel && x.to === toLabel));
+    list.unshift({ from: fromLabel, fromId: fromId || '', to: toLabel, toId: toId || '' });
+    try {
+      localStorage.setItem(recentStorageName, JSON.stringify(list.slice(0, 4)));
+    } catch {
+      // ignore
+    }
+    renderRecentSearches();
+  }
+
+  document.querySelectorAll('.js-quick-route').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!fromInput || !toInput || !plannerForm) return;
+      fromInput.value = btn.dataset.quickFrom || '';
+      if (fromIdInput) fromIdInput.value = btn.dataset.quickFromId || '';
+      toInput.value = btn.dataset.quickTo || '';
+      if (toIdInput) toIdInput.value = btn.dataset.quickToId || '';
+      if (typeof plannerForm.requestSubmit === 'function') plannerForm.requestSubmit();
+      else plannerForm.submit();
+    });
+  });
+
+  if (plannerForm) {
+    plannerForm.addEventListener('submit', () => {
+      const fLabel = (fromInput?.value || '').trim();
+      const tLabel = (toInput?.value || '').trim();
+      if (fLabel && tLabel) {
+        recordRecentSearch(fLabel, fromIdInput?.value || '', tLabel, toIdInput?.value || '');
+      }
+    });
+    renderRecentSearches();
+  }
+
+  // 14. Lost & Found progressive form submit & lookup
+  const lfForm = document.getElementById('lost-found-form');
+  const lfResult = document.getElementById('lf-submit-result');
+  const lfError = document.getElementById('lf-submit-error');
+  if (lfForm && lfResult && lfError) {
+    lfForm.addEventListener('submit', async (ev) => {
+      if (!window.fetch) return;
+      ev.preventDefault();
+      lfResult.hidden = true;
+      lfError.hidden = true;
+      const fd = new FormData(lfForm);
+      const payload = Object.fromEntries(fd.entries());
+      payload.lang = lang;
+      try {
+        const res = await fetch('/api/lost-found', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          lfError.replaceChildren(el('p', '', data.message || 'Error'));
+          lfError.hidden = false;
+          return;
+        }
+        lfResult.replaceChildren(
+          el('h2', '', data.ticket.refCode),
+          el('p', '', `${data.ticket.itemCategory} · ${data.ticket.lostDate}`),
+        );
+        lfResult.hidden = false;
+        lfForm.reset();
+      } catch {
+        lfForm.submit();
+      }
+    });
+  }
+})();
