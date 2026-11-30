@@ -154,6 +154,25 @@ export function initSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_rc_norm ON rc_addresses(norm_label);
     CREATE INDEX IF NOT EXISTS idx_rc_kind ON rc_addresses(kind);
 
+    -- Official Registrų Centras Legal Entities Register (JAR_IREGISTRUOTI.csv) active Vilnius entities
+    CREATE TABLE IF NOT EXISTS jar_entities (
+      ja_kodas TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      norm_name TEXT NOT NULL,
+      address TEXT NOT NULL,
+      norm_address TEXT NOT NULL,
+      municipality TEXT NOT NULL,
+      street TEXT,
+      house_nr TEXT,
+      postal_code TEXT,
+      lat REAL,
+      lon REAL,
+      nearest_stop_id TEXT,
+      nearest_stop_dist_m INTEGER,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_jar_norm_name ON jar_entities(norm_name);
+
     -- All 74+ official vrap.lt news/announcements + MCP-published updates
     CREATE TABLE IF NOT EXISTS announcements (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -307,6 +326,14 @@ export function initSchema(db) {
       rc_id UNINDEXED,
       label,
       norm_label,
+      tokenize='unicode61'
+    );
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS jar_entities_fts USING fts5(
+      ja_kodas UNINDEXED,
+      name,
+      norm_name,
+      address,
       tokenize='unicode61'
     );
 

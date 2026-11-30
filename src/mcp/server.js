@@ -8,9 +8,9 @@ import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { normalizeText, parseGtfsTimeSec, formatSecToHm, getVilniusNow } from '../utils/normalize.js';
-import { planJourney, activeServiceIdsForDate, addDaysIso } from '../services/plannerEngine.js';
+import { planJourneyWithFallback, activeServiceIdsForDate, addDaysIso } from '../services/plannerEngine.js';
 import { matchRouteAnnouncements } from '../services/announcementMatcher.js';
-import { searchPlaces, liveRcFallback, buildSafeFtsQuery } from '../services/addressService.js';
+import { searchPlacesWithExternal, buildSafeFtsQuery } from '../services/addressService.js';
 import { getEmergencyStatus, setEmergencyMode, assertWritable } from '../services/emergencyService.js';
 import { getContactAvailability } from '../services/lostFoundService.js';
 
@@ -550,11 +550,11 @@ function getFaresAndPassesData(db, routeFilter) {
   };
 }
 
-function registerReadTools(server, db) {
+function registerReadTools(server, db, opts = {}) {
   server.registerTool(
     'plan_journey',
     {
-      description: 'Plan a VRAP public transit journey across GTFS stops and Registrų Centras addresses (supports depart_at/arrive_by, selectable nearby-stop walkRadiusM up to 3000m, and 0..3 via stops).',
+      description: 'Plan a VRAP public transit journey across GTFS stops, Registrų Centras addresses, OpenStreetMap POIs/house numbers, and official JAR businesses (supports depart_at/arrive_by, selectable nearby-stop walkRadiusM up to 3000m, and 0..3 via stops).',
       inputSchema: {
         from: z.string().min(1).max(200),
         to: z.string().min(1).max(200),
@@ -579,7 +579,7 @@ function registerReadTools(server, db) {
     },
     async (args) => {
       try {
-        const res = planJourney(db, args);
+        const res = await planJourneyWithFallback(db, args, { fetchFn: opts?.fetchFn });
         return jsonTextResult(res);
       } catch (err) {
         return jsonTextResult({ ok: false, error: err?.message || String(err) }, true);
@@ -605,20 +605,14 @@ function registerReadTools(server, db) {
   server.registerTool(
     'search_addresses',
     {
-      description: 'Search Vilnius District stops and Registrų Centras addresses/streets/settlements with live RC fallback when local hits are absent.',
+      description: 'Search Vilnius District & City stops, Registrų Centras addresses, OpenStreetMap POIs/buildings, and official Registrų Centras JAR business entities.',
       inputSchema: {
         query: z.string().min(1).max(200),
         limit: z.number().int().min(1).max(50).optional().default(12)
       }
     },
     async ({ query, limit = 12 }) => {
-      const local = searchPlaces(db, query, { limit });
-      const hasLocalRc = local.some((item) => item.source === 'rc');
-      let liveFallback = [];
-      if (!hasLocalRc) {
-        liveFallback = await liveRcFallback(query, { db, limit: Math.min(limit, 8) });
-      }
-      const results = [...local, ...liveFallback].slice(0, limit);
+      const results = await searchPlacesWithExternal(db, query, { limit, fetchFn: opts?.fetchFn });
       return jsonTextResult({ query, count: results.length, results });
     }
   );
@@ -1274,7 +1268,7 @@ export function createVrapMcpServer(db, opts = {}) {
     authorized: Boolean(opts.isStdioAuthorized || opts.isAuthorized)
   };
 
-  registerReadTools(server, db);
+  registerReadTools(server, db, opts);
   registerWriteTools(server, db, authContext);
   registerResources(server, db);
   registerPrompts(server);
@@ -1351,7 +1345,7 @@ export function createMcpHttpRouter(db, opts = {}) {
       });
     }
 
-    const server = createVrapMcpServer(db, { isAuthorized });
+    const server = createVrapMcpServer(db, { isAuthorized, fetchFn: opts.fetchFn });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true

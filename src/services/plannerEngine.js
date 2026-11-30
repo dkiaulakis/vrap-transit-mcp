@@ -8,6 +8,13 @@ import {
   getVilniusNow
 } from '../utils/normalize.js';
 import { matchRouteAnnouncements } from './announcementMatcher.js';
+import {
+  buildCoordPlaceId,
+  isWithinVilniusBbox,
+  livePoiFallback,
+  liveRcFallback,
+  searchJarEntities
+} from './addressService.js';
 
 const WALK_SPEED_M_PER_MIN = 75; // 4.5 km/h
 const MIN_RC_WALK_MIN = 2;
@@ -220,12 +227,16 @@ function buildPlaceFromStopGroup(stopsGroup, anchorStop = null) {
   };
 }
 
-function buildPlaceFromRc(db, rcRow, opts = {}) {
+function buildPlaceFromCoords(db, spec, opts = {}) {
+  const lat = Number(spec?.lat);
+  const lon = Number(spec?.lon);
+  if (!isWithinVilniusBbox(lat, lon)) return null;
+
   const requestedRadiusM = normalizeWalkRadiusM(opts.walkRadiusM);
   const effectiveRadiusKm = requestedRadiusM > 0 ? Math.min(MAX_RC_STOP_RADIUS_KM, Math.max(requestedRadiusM / 1000, 0.5)) : 0.6;
   const searchRadiusKm = MAX_RC_STOP_RADIUS_KM;
   const latDelta = searchRadiusKm / 111.0 + 0.005;
-  const lonDelta = searchRadiusKm / (111.0 * Math.max(0.2, Math.cos((rcRow.lat * Math.PI) / 180))) + 0.005;
+  const lonDelta = searchRadiusKm / (111.0 * Math.max(0.2, Math.cos((lat * Math.PI) / 180))) + 0.005;
 
   const nearbyStops = db
     .prepare(`
@@ -234,11 +245,11 @@ function buildPlaceFromRc(db, rcRow, opts = {}) {
       WHERE stop_lat BETWEEN ? AND ?
         AND stop_lon BETWEEN ? AND ?
     `)
-    .all(rcRow.lat - latDelta, rcRow.lat + latDelta, rcRow.lon - lonDelta, rcRow.lon + lonDelta);
+    .all(lat - latDelta, lat + latDelta, lon - lonDelta, lon + lonDelta);
 
   const measured = nearbyStops
     .map((s) => {
-      const distanceKm = haversineKm(rcRow.lat, rcRow.lon, s.stop_lat, s.stop_lon);
+      const distanceKm = haversineKm(lat, lon, s.stop_lat, s.stop_lon);
       const walkMinutes = calcWalkMinutes(distanceKm, true);
       return {
         stopId: s.stop_id,
@@ -258,23 +269,43 @@ function buildPlaceFromRc(db, rcRow, opts = {}) {
   const withinRadius = measured.filter((s) => s.distanceKm <= effectiveRadiusKm + 1e-6);
   const candidates = (withinRadius.length > 0 ? withinRadius : measured.slice(0, 4)).slice(0, MAX_RC_BOARDING_STOPS);
 
-  const nearestId = rcRow.nearest_stop_id || candidates[0]?.stopId || null;
+  const nearestId = spec.nearestStopId || candidates[0]?.stopId || null;
+  const label = String(spec.label || `${lat.toFixed(5)}, ${lon.toFixed(5)}`).trim();
 
   return {
-    kind: 'rc',
-    id: `rc:${rcRow.rc_id}`,
-    rcId: rcRow.rc_id,
-    rcKind: rcRow.kind,
-    label: rcRow.label,
-    normName: rcRow.norm_label,
-    municipality: rcRow.municipality,
-    lat: rcRow.lat,
-    lon: rcRow.lon,
+    kind: spec.kind || 'poi',
+    id: spec.id || buildCoordPlaceId(lat, lon, label),
+    ...(spec.rcId ? { rcId: spec.rcId, rcKind: spec.rcKind } : {}),
+    ...(spec.jaKodas ? { jaKodas: spec.jaKodas } : {}),
+    label,
+    normName: spec.normName || normalizeText(label),
+    municipality: spec.municipality || 'Vilniaus regionas',
+    lat,
+    lon,
     nearest_stop_id: nearestId,
     nearestStopId: nearestId,
     stopIds: candidates.map((c) => c.stopId),
     boardingStops: candidates
   };
+}
+
+function buildPlaceFromRc(db, rcRow, opts = {}) {
+  return buildPlaceFromCoords(
+    db,
+    {
+      kind: 'rc',
+      id: `rc:${rcRow.rc_id}`,
+      rcId: rcRow.rc_id,
+      rcKind: rcRow.kind,
+      label: rcRow.label,
+      normName: rcRow.norm_label,
+      municipality: rcRow.municipality,
+      lat: rcRow.lat,
+      lon: rcRow.lon,
+      nearestStopId: rcRow.nearest_stop_id
+    },
+    opts
+  );
 }
 
 const VILNIUS_CITY_ALIASES = new Set([
@@ -402,6 +433,20 @@ export function resolvePlace(db, queryOrObj, opts = {}) {
     if (queryOrObj.rcId || (queryOrObj.type === 'rc' && queryOrObj.id)) {
       return resolvePlace(db, `rc:${queryOrObj.rcId || queryOrObj.id}`, opts);
     }
+    if (Number.isFinite(Number(queryOrObj.lat)) && Number.isFinite(Number(queryOrObj.lon))) {
+      return buildPlaceFromCoords(
+        db,
+        {
+          id: queryOrObj.id,
+          kind: queryOrObj.kind || 'poi',
+          label: queryOrObj.label || queryOrObj.name,
+          lat: Number(queryOrObj.lat),
+          lon: Number(queryOrObj.lon),
+          municipality: queryOrObj.municipality
+        },
+        opts
+      );
+    }
     if (typeof queryOrObj.query === 'string') {
       return resolvePlace(db, queryOrObj.query, opts);
     }
@@ -413,6 +458,58 @@ export function resolvePlace(db, queryOrObj, opts = {}) {
 
   const raw = String(queryOrObj).trim();
   if (!raw) return null;
+
+  if (raw.startsWith('coord:') || raw.startsWith('poi:')) {
+    const match = /^(?:coord|poi):(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:\|(.*))?$/.exec(raw);
+    if (!match) return null;
+    const lat = Number(match[1]);
+    const lon = Number(match[2]);
+    if (!isWithinVilniusBbox(lat, lon)) return null;
+    const cleanLabel = String(match[3] || '')
+      .replace(/[\u0000-\u001F\u007F]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120);
+    return buildPlaceFromCoords(
+      db,
+      {
+        id: buildCoordPlaceId(lat, lon, cleanLabel || `${lat.toFixed(5)}, ${lon.toFixed(5)}`),
+        kind: 'poi',
+        label: cleanLabel || `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
+        lat,
+        lon
+      },
+      opts
+    );
+  }
+
+  if (raw.startsWith('jar:')) {
+    const jaKodas = raw.slice(4).trim();
+    if (!/^\d{6,12}$/.test(jaKodas)) return null;
+    try {
+      const row = db.prepare('SELECT * FROM jar_entities WHERE ja_kodas = ?').get(jaKodas);
+      if (row && Number.isFinite(row.lat) && Number.isFinite(row.lon)) {
+        return buildPlaceFromCoords(
+          db,
+          {
+            id: `jar:${row.ja_kodas}`,
+            jaKodas: row.ja_kodas,
+            kind: 'business',
+            label: `${row.name} — ${row.address}`,
+            normName: row.norm_name,
+            municipality: row.municipality,
+            lat: row.lat,
+            lon: row.lon,
+            nearestStopId: row.nearest_stop_id
+          },
+          opts
+        );
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
 
   if (raw.startsWith('stop:')) {
     const stopId = raw.slice(5).trim();
@@ -2085,4 +2182,196 @@ export function planJourney(db, options) {
     itineraries,
     warnings
   };
+}
+
+function buildDisplayLabelFromExternal(hit) {
+  if (!hit) return '';
+  const base = String(hit.label || '').trim();
+  const sub = String(hit.subtitle || '').trim();
+  if (sub && !base.toLowerCase().includes(sub.toLowerCase())) {
+    return `${base} — ${sub}`;
+  }
+  return base;
+}
+
+/**
+ * Resolve any place query asynchronously: first uses synchronous local DB resolution,
+ * then lazily geocodes uncached `jar:<ja_kodas>` entities, or falls back to bounded live
+ * OSM Photon POI/house lookup, local `jar_entities`, and live RC Spinta endpoints.
+ */
+export async function resolvePlaceWithFallback(db, queryOrObj, opts = {}) {
+  const syncHit = resolvePlace(db, queryOrObj, opts);
+  if (syncHit) return syncHit;
+
+  if (!queryOrObj) return null;
+  const raw =
+    typeof queryOrObj === 'object'
+      ? String(queryOrObj.query || queryOrObj.name || queryOrObj.label || '').trim()
+      : String(queryOrObj).trim();
+  if (!raw || raw.startsWith('stop:') || raw.startsWith('rc:') || raw.startsWith('coord:') || raw.startsWith('poi:')) {
+    return null;
+  }
+
+  const walkRadiusM = normalizeWalkRadiusM(opts.walkRadiusM);
+
+  if (raw.startsWith('jar:')) {
+    const jaKodas = raw.slice(4).trim();
+    if (!/^\d{6,12}$/.test(jaKodas)) return null;
+    let row = null;
+    try {
+      row = db.prepare('SELECT * FROM jar_entities WHERE ja_kodas = ?').get(jaKodas);
+    } catch {
+      return null;
+    }
+    if (!row) return null;
+
+    const cleanAddr = String(row.address || '')
+      .replace(/,\s*LT-\d{5}\b/gi, '')
+      .replace(/^Vilniaus\s+r\.\s+sav\.,\s*(?:[^,]+sen\.,\s*)?/i, '')
+      .trim();
+    const hits = await livePoiFallback(cleanAddr || row.address, {
+      db,
+      limit: 3,
+      fetchFn: opts.fetchFn
+    });
+    const best = hits.find((h) => Number.isFinite(h.lat) && Number.isFinite(h.lon) && isWithinVilniusBbox(h.lat, h.lon));
+    if (best) {
+      const place = buildPlaceFromCoords(
+        db,
+        {
+          id: `jar:${row.ja_kodas}`,
+          jaKodas: row.ja_kodas,
+          kind: 'business',
+          label: `${row.name} — ${row.address}`,
+          normName: row.norm_name,
+          municipality: row.municipality,
+          lat: best.lat,
+          lon: best.lon,
+          nearestStopId: best.nearestStopId
+        },
+        { walkRadiusM }
+      );
+      if (place) {
+        try {
+          db.prepare(
+            'UPDATE jar_entities SET lat = ?, lon = ?, nearest_stop_id = ?, nearest_stop_dist_m = ? WHERE ja_kodas = ?'
+          ).run(
+            best.lat,
+            best.lon,
+            place.nearestStopId || best.nearestStopId || null,
+            best.nearestStopDistM ?? place.boardingStops[0]?.distanceM ?? null,
+            row.ja_kodas
+          );
+        } catch {
+          // ignore read-only DB errors
+        }
+        return place;
+      }
+    }
+    return row.street ? resolvePlace(db, row.street, { walkRadiusM }) : null;
+  }
+
+  if (raw.length < 3) return null;
+
+  const poiHits = await livePoiFallback(raw, { db, limit: 5, fetchFn: opts.fetchFn });
+  const bestPoi = poiHits.find((h) => Number.isFinite(h.lat) && Number.isFinite(h.lon) && isWithinVilniusBbox(h.lat, h.lon));
+  if (bestPoi) {
+    const label = buildDisplayLabelFromExternal(bestPoi);
+    return buildPlaceFromCoords(
+      db,
+      {
+        id: buildCoordPlaceId(bestPoi.lat, bestPoi.lon, label),
+        kind: bestPoi.kind || 'poi',
+        label,
+        municipality: bestPoi.municipality,
+        lat: bestPoi.lat,
+        lon: bestPoi.lon,
+        nearestStopId: bestPoi.nearestStopId
+      },
+      { walkRadiusM }
+    );
+  }
+
+  const jarHits = searchJarEntities(db, raw, { limit: 3 });
+  for (const jarItem of jarHits) {
+    const resolvedJar = await resolvePlaceWithFallback(db, `jar:${jarItem.jaKodas}`, {
+      walkRadiusM,
+      fetchFn: opts.fetchFn
+    });
+    if (resolvedJar) return resolvedJar;
+  }
+
+  const rcHits = await liveRcFallback(raw, { db, limit: 3, fetchFn: opts.fetchFn });
+  const bestRc = rcHits.find((h) => Number.isFinite(h.lat) && Number.isFinite(h.lon) && isWithinVilniusBbox(h.lat, h.lon));
+  if (bestRc) {
+    return buildPlaceFromCoords(
+      db,
+      {
+        id: buildCoordPlaceId(bestRc.lat, bestRc.lon, bestRc.label),
+        kind: bestRc.kind || 'settlement',
+        label: bestRc.label,
+        municipality: bestRc.municipality,
+        lat: bestRc.lat,
+        lon: bestRc.lon
+      },
+      { walkRadiusM }
+    );
+  }
+
+  return null;
+}
+
+function toPlannerInputArg(place, originalInput) {
+  if (!place) return originalInput;
+  if (place.id === 'hub:vilnius') return 'hub:vilnius';
+  if (place.kind === 'stop' && place.stopId) return `stop:${place.stopId}`;
+  if (place.kind === 'rc' && place.rcId) return `rc:${place.rcId}`;
+  return buildCoordPlaceId(place.lat, place.lon, place.label);
+}
+
+/**
+ * Async journey planner wrapper supporting live OSM Photon POIs, house numbers,
+ * and Registrų Centras JAR business entities alongside local GTFS/RC data.
+ */
+export async function planJourneyWithFallback(db, params = {}, opts = {}) {
+  const walkRadiusM = normalizeWalkRadiusM(params.walkRadiusM);
+  const fromPlace = await resolvePlaceWithFallback(db, params.from, { walkRadiusM, fetchFn: opts.fetchFn });
+  if (!fromPlace) {
+    return { ok: false, error: 'place_not_found', unresolvedField: 'from', walkRadiusM, nearbyOriginStops: [], itineraries: [] };
+  }
+
+  const rawVia = Array.isArray(params.via) ? params.via : [];
+  const resolvedVia = [];
+  for (let i = 0; i < rawVia.length; i += 1) {
+    const item = typeof rawVia[i] === 'string' ? { query: rawVia[i], stopoverMin: 0 } : rawVia[i];
+    const vp = await resolvePlaceWithFallback(db, item?.query, {
+      walkRadiusM: Math.min(walkRadiusM, 500),
+      fetchFn: opts.fetchFn
+    });
+    if (!vp) {
+      return { ok: false, error: 'place_not_found', unresolvedField: `via[${i}]`, walkRadiusM, nearbyOriginStops: [], itineraries: [] };
+    }
+    resolvedVia.push({ query: toPlannerInputArg(vp, item?.query), stopoverMin: Number(item?.stopoverMin ?? 0) });
+  }
+
+  const toPlace = await resolvePlaceWithFallback(db, params.to, {
+    walkRadiusM: Math.min(walkRadiusM, 600),
+    fetchFn: opts.fetchFn
+  });
+  if (!toPlace) {
+    return { ok: false, error: 'place_not_found', unresolvedField: 'to', walkRadiusM, nearbyOriginStops: [], itineraries: [] };
+  }
+
+  const res = planJourney(db, {
+    ...params,
+    from: toPlannerInputArg(fromPlace, params.from),
+    via: resolvedVia,
+    to: toPlannerInputArg(toPlace, params.to)
+  });
+
+  if (res?.ok && (fromPlace.kind === 'business' || toPlace.kind === 'business')) {
+    if (fromPlace.kind === 'business') res.from = fromPlace;
+    if (toPlace.kind === 'business') res.to = toPlace;
+  }
+  return res;
 }

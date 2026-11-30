@@ -7,8 +7,13 @@ import {
   buildSafeFtsQuery,
   searchPlaces,
   liveRcFallback,
-  clearLiveRcCache
+  clearLiveRcCache,
+  livePoiFallback,
+  clearLivePoiCache,
+  searchJarEntities,
+  searchPlacesWithExternal
 } from './addressService.js';
+import { cleanJarCompanyName, parseJarCsvLine } from '../../scripts/ingest-jar-businesses.mjs';
 import { expandLithuanianQueryVariants } from '../utils/normalize.js';
 
 function seedAddressDb() {
@@ -247,4 +252,253 @@ test('addressService: Lithuanian inflection expansion matches Nemenčinėlės k.
   assert.ok(rieseHits.some((h) => h.source === 'rc' && h.label === 'Riešė k.'), 'Should find Riešė k. from Riešės k.');
 
   db.close();
+});
+
+test('addressService: livePoiFallback parses Photon GeoJSON, enforces Vilnius bbox + countrycode, caches LRU, and respects timeout', async () => {
+  clearLiveRcCache();
+  clearLivePoiCache();
+  const db = seedAddressDb();
+  db.prepare('INSERT INTO stops (stop_id, stop_name, norm_name, stop_lat, stop_lon) VALUES (?, ?, ?, ?, ?)').run(
+    'S_PIL_1',
+    'Pilaitės pr.',
+    normalizeText('Pilaitės pr.'),
+    54.7001,
+    25.2145
+  );
+
+  let fetchCalls = 0;
+  const mockFetch = async () => {
+    fetchCalls += 1;
+    return {
+      ok: true,
+      json: async () => ({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [25.2138191, 54.6991484] },
+            properties: {
+              countrycode: 'LT',
+              city: 'Vilnius',
+              street: 'Pilaitės pr.',
+              housenumber: '16',
+              name: 'Paysera',
+              osm_key: 'amenity',
+              osm_value: 'bank'
+            }
+          },
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [25.99, 54.5] },
+            properties: {
+              countrycode: 'BY',
+              city: 'Oshmyany',
+              name: 'Paysera Foreign'
+            }
+          },
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [23.9, 54.9] },
+            properties: {
+              countrycode: 'LT',
+              city: 'Kaunas',
+              name: 'Paysera Kaunas'
+            }
+          }
+        ]
+      })
+    };
+  };
+
+  const hits1 = await livePoiFallback('Paysera', { db, fetchFn: mockFetch, limit: 5 });
+  assert.equal(hits1.length, 1);
+  assert.equal(hits1[0].source, 'osm_photon');
+  assert.equal(hits1[0].kind, 'poi');
+  assert.equal(hits1[0].label, 'Paysera');
+  assert.equal(hits1[0].subtitle, 'Pilaitės pr. 16, Vilnius');
+  assert.ok(hits1[0].id.startsWith('coord:54.699148,25.213819|Paysera'));
+  assert.equal(hits1[0].lat, 54.6991484);
+  assert.equal(hits1[0].lon, 25.2138191);
+  assert.ok(Number.isFinite(hits1[0].nearestStopDistM) && hits1[0].nearestStopDistM < 300);
+  assert.equal(fetchCalls, 1);
+
+  const hits2 = await livePoiFallback('Paysera', { db, fetchFn: mockFetch, limit: 5 });
+  assert.equal(hits2.length, 1);
+  assert.equal(fetchCalls, 1);
+
+  const slowFetch = (_url, { signal }) =>
+    new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    });
+  const timedOut = await livePoiFallback('TimeoutQuery', { db, fetchFn: slowFetch, timeoutMs: 30 });
+  assert.deepEqual(timedOut, []);
+
+  db.close();
+});
+
+test('addressService: searchJarEntities + searchPlacesWithExternal merge local stops/RC, Photon POIs, and JAR entities cleanly', async () => {
+  clearLiveRcCache();
+  clearLivePoiCache();
+  const db = seedAddressDb();
+  db.prepare('INSERT INTO stops (stop_id, stop_name, norm_name, stop_lat, stop_lon) VALUES (?, ?, ?, ?, ?)').run(
+    'S_NEM_K_1',
+    'Nemenčinėlė',
+    'nemencinele',
+    54.8657,
+    25.2911
+  );
+  db.prepare('INSERT INTO stops_fts (stop_id, stop_name, norm_name) VALUES (?, ?, ?)').run('S_NEM_K_1', 'Nemenčinėlė', 'nemencinele');
+  db.prepare(`
+    INSERT INTO rc_addresses (rc_id, kind, label, norm_label, municipality, seniunija, settlement, lat, lon, nearest_stop_id, nearest_stop_dist_m)
+    VALUES ('RC_NEM_K', 'settlement', 'Nemenčinėlė k.', ?, 'Vilniaus r. sav.', 'Riešės', 'Nemenčinėlė', 54.865378, 25.294978, 'S_NEM_K_1', 150)
+  `).run(normalizeText('Nemenčinėlė k.'));
+  db.prepare('INSERT INTO rc_addresses_fts (rc_id, label, norm_label) VALUES (?, ?, ?)').run(
+    'RC_NEM_K',
+    'Nemenčinėlė k.',
+    normalizeText('Nemenčinėlė k.')
+  );
+  db.prepare(`
+    INSERT INTO rc_addresses (rc_id, kind, label, norm_label, municipality, seniunija, settlement, street, lat, lon, nearest_stop_id, nearest_stop_dist_m)
+    VALUES ('RC_PIL_G', 'street', 'Pilaitės pr., Vilnius', ?, 'Vilniaus m. sav.', 'Pilaitės', 'Vilnius', 'Pilaitės pr.', 54.7001, 25.2145, 'S_NEM_P', 500)
+  `).run(normalizeText('Pilaitės pr., Vilnius'));
+  db.prepare('INSERT INTO rc_addresses_fts (rc_id, label, norm_label) VALUES (?, ?, ?)').run(
+    'RC_PIL_G',
+    'Pilaitės pr., Vilnius',
+    normalizeText('Pilaitės pr., Vilnius')
+  );
+
+  const insJar = db.prepare(`
+    INSERT INTO jar_entities (ja_kodas, name, norm_name, address, norm_address, municipality, street, house_nr, postal_code, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '2026-11-30T00:00:00Z')
+  `);
+  const insJarFts = db.prepare('INSERT INTO jar_entities_fts (ja_kodas, name, norm_name, address) VALUES (?, ?, ?, ?)');
+  insJar.run(
+    '300060819',
+    'Paysera LT, UAB',
+    normalizeText('Paysera LT, UAB'),
+    'Vilnius, Pilaitės pr. 16, LT-04352',
+    normalizeText('Vilnius, Pilaitės pr. 16, LT-04352'),
+    'Vilniaus m. sav.',
+    'Pilaitės pr.',
+    '16',
+    'LT-04352'
+  );
+  insJarFts.run('300060819', 'Paysera LT, UAB', normalizeText('Paysera LT, UAB'), 'Vilnius, Pilaitės pr. 16, LT-04352');
+
+  insJar.run(
+    '309999999',
+    'Paysera Baltics, UAB',
+    normalizeText('Paysera Baltics, UAB'),
+    'Vilnius, Gedimino pr. 1, LT-01103',
+    normalizeText('Vilnius, Gedimino pr. 1, LT-01103'),
+    'Vilniaus m. sav.',
+    'Gedimino pr.',
+    '1',
+    'LT-01103'
+  );
+  insJarFts.run('309999999', 'Paysera Baltics, UAB', normalizeText('Paysera Baltics, UAB'), 'Vilnius, Gedimino pr. 1, LT-01103');
+
+  const jarHits = searchJarEntities(db, 'Paysera', { limit: 6 });
+  assert.equal(jarHits.length, 2);
+  assert.equal(jarHits[0].id, 'jar:300060819');
+  assert.equal(jarHits[0].source, 'jar');
+  assert.equal(jarHits[0].kind, 'business');
+  assert.equal(jarHits[0].subtitle, 'Vilnius, Pilaitės pr. 16, LT-04352');
+
+  let fetchCalls = 0;
+  const mockFetch = async (url) => {
+    fetchCalls += 1;
+    if (String(url).includes('Pilait')) {
+      return {
+        ok: true,
+        json: async () => ({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [25.2138191, 54.6991484] },
+              properties: { countrycode: 'LT', city: 'Vilnius', street: 'Pilaitės pr.', housenumber: '16' }
+            }
+          ]
+        })
+      };
+    }
+    return {
+      ok: true,
+      json: async () => ({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [25.2138191, 54.6991484] },
+            properties: {
+              countrycode: 'LT',
+              city: 'Vilnius',
+              street: 'Pilaitės pr.',
+              housenumber: '16',
+              name: 'Paysera',
+              osm_key: 'amenity',
+              osm_value: 'bank'
+            }
+          }
+        ]
+      })
+    };
+  };
+
+  // Strong local settlement hit -> skips Photon, ranks Nemenčinėlė k. #1
+  const nemResults = await searchPlacesWithExternal(db, 'Nemenčinėlė k', { fetchFn: mockFetch, limit: 8 });
+  assert.equal(fetchCalls, 0);
+  assert.equal(nemResults[0].label, 'Nemenčinėlė k.');
+
+  // Brand name 'Paysera' -> calls Photon, merges Photon POI + distinct JAR business
+  const payResults = await searchPlacesWithExternal(db, 'Paysera', { fetchFn: mockFetch, limit: 8 });
+  assert.equal(fetchCalls, 1);
+  assert.equal(payResults[0].source, 'osm_photon');
+  assert.equal(payResults[0].label, 'Paysera');
+  assert.ok(payResults.some((r) => r.source === 'jar' && r.id === 'jar:309999999'));
+
+  // Query containing house number 'Pilaitės pr. 16' -> triggers Photon even though Pilaitės pr. street is local
+  const houseResults = await searchPlacesWithExternal(db, 'Pilaitės pr. 16', { fetchFn: mockFetch, limit: 8 });
+  assert.equal(fetchCalls, 2);
+  assert.ok(houseResults.some((r) => r.source === 'osm_photon' && r.kind === 'building' && /16/.test(r.label)));
+
+  db.close();
+});
+
+test('ingest-jar-businesses: parses JAR_IREGISTRUOTI.csv rows cleanly and filters active Vilnius entities', () => {
+  assert.equal(cleanJarCompanyName('"""Paysera LT"", UAB"'), 'Paysera LT, UAB');
+
+  const payseraRow = parseJarCsvLine(
+    '300060819|"""Paysera LT"", UAB"|Vilnius, Pilaitės pr. 16, LT-04352|2004-10-13|310|Uždaroji akcinė bendrovė|0|Teisinis stat neįregistruotas|2004-10-13|2026-11-30'
+  );
+  assert.deepEqual(payseraRow, {
+    jaKodas: '300060819',
+    name: 'Paysera LT, UAB',
+    address: 'Vilnius, Pilaitės pr. 16, LT-04352',
+    municipality: 'Vilniaus m. sav.',
+    street: 'Pilaitės pr.',
+    houseNr: '16',
+    postalCode: 'LT-04352',
+    isActive: true,
+    isVilniusRegion: true
+  });
+
+  const districtRow = parseJarCsvLine(
+    '123456789|Nemenčinės UAB|Vilniaus r. sav., Nemenčinės sen., Nemenčinė, Švenčionių g. 44, LT-15168|2010-01-01|310|UAB|0|Teisinis stat neįregistruotas|2010-01-01|2026-11-30'
+  );
+  assert.equal(districtRow.municipality, 'Vilniaus r. sav.');
+  assert.equal(districtRow.street, 'Švenčionių g.');
+  assert.equal(districtRow.houseNr, '44');
+  assert.equal(districtRow.isVilniusRegion, true);
+
+  const inactiveRow = parseJarCsvLine(
+    '111222333|Bankrotas, UAB|Vilnius, Gedimino pr. 1, LT-01103|2000-01-01|310|UAB|3|Likviduojama|2020-01-01|2026-11-30'
+  );
+  assert.equal(inactiveRow.isActive, false);
+
+  const kaunasRow = parseJarCsvLine(
+    '444555666|Kauno UAB|Kaunas, Laisvės al. 1, LT-44001|2015-01-01|310|UAB|0|Teisinis stat neįregistruotas|2015-01-01|2026-11-30'
+  );
+  assert.equal(kaunasRow.isVilniusRegion, false);
 });

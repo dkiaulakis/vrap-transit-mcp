@@ -380,6 +380,10 @@
           kindLabel = tr('settlementTypeLabel', 'Settlement');
         } else if (place.kind === 'street') {
           kindLabel = tr('streetTypeLabel', 'Street');
+        } else if (place.kind === 'business') {
+          kindLabel = tr('businessTypeLabel', 'Business');
+        } else if (place.kind === 'poi') {
+          kindLabel = tr('placeTypeLabel', 'Place');
         } else {
           kindLabel = tr('addressTypeLabel', place.kind || 'Address');
         }

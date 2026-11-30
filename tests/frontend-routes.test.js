@@ -1435,3 +1435,72 @@ test('Route detail and planner never leak unrelated route 174 or single-trip not
   assert.ok(!mainHtml.includes('KEIČIASI 174 MARŠRUTO TVARKARAŠTIS'));
   assert.ok(!mainHtml.includes('Pailgės st.'));
 });
+
+test('External Photon POI + JAR business fallback works across /api/places/search, /api/plan, and SSR /:lang/', async (t) => {
+  const db = createSeededDb();
+  const insStop = db.prepare('INSERT INTO stops (stop_id, stop_name, norm_name, stop_lat, stop_lon, wheelchair_boarding) VALUES (?, ?, ?, ?, ?, 1)');
+  insStop.run('ST_PILAITE', 'Pilaitės pr.', 'pilaites pr', 54.7005, 25.2145);
+  db.prepare('INSERT INTO stops_fts (stop_id, stop_name, norm_name) VALUES (?, ?, ?)').run('ST_PILAITE', 'Pilaitės pr.', 'pilaites pr');
+  db.prepare('INSERT INTO stop_times (trip_id, arrival_sec, departure_sec, stop_id, stop_sequence) VALUES (?, ?, ?, ?, ?)').run(
+    'T_148_1',
+    8 * 3600 + 3600,
+    8 * 3600 + 3600,
+    'ST_PILAITE',
+    4,
+  );
+
+  const photonMockFetch = async (url) => {
+    if (String(url).includes('photon.komoot.io')) {
+      return {
+        ok: true,
+        json: async () => ({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [25.2138191, 54.6991484] },
+              properties: {
+                countrycode: 'LT',
+                city: 'Vilnius',
+                street: 'Pilaitės pr.',
+                housenumber: '16',
+                name: 'Paysera',
+                osm_key: 'amenity',
+                osm_value: 'bank',
+              },
+            },
+          ],
+        }),
+      };
+    }
+    return { ok: true, json: async () => ({ _data: [] }) };
+  };
+
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site', fetchFn: photonMockFetch });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  const searchRes = await (await fetch(`${srv.baseUrl}/api/places/search?q=Paysera&limit=8`)).json();
+  assert.equal(searchRes.ok, true);
+  assert.ok(searchRes.results.length >= 1);
+  assert.equal(searchRes.results[0].label, 'Paysera');
+  assert.equal(searchRes.results[0].subtitle, 'Pilaitės pr. 16, Vilnius');
+  assert.ok(searchRes.results[0].id.startsWith('coord:'));
+
+  const planRes = await (
+    await fetch(`${srv.baseUrl}/api/plan?from=stop:ST_VILNIUS&to=Paysera&date=2026-11-24&timeHm=07:30`)
+  ).json();
+  assert.equal(planRes.ok, true);
+  assert.ok(planRes.to?.label?.includes('Paysera'));
+  assert.ok(planRes.itineraries.length >= 1);
+
+  const ssrRes = await fetch(`${srv.baseUrl}/lt/?from=stop:ST_VILNIUS&to=Paysera&date=2026-11-24&timeHm=07:30`);
+  assert.equal(ssrRes.status, 200);
+  const html = await ssrRes.text();
+  assert.ok(html.includes('Paysera'));
+});

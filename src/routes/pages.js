@@ -2,7 +2,7 @@ import express from 'express';
 import { DEFAULT_LANG, SUPPORTED_LANGS, formatHrefLangs, isSupportedLang, t } from '../i18n/index.js';
 import { getEmergencyStatus } from '../services/emergencyService.js';
 import { createLostFoundTicket, getContactAvailability, getLostFoundTicket } from '../services/lostFoundService.js';
-import { normalizeWalkRadiusM, planJourney, resolvePlace } from '../services/plannerEngine.js';
+import { normalizeWalkRadiusM, planJourneyWithFallback, resolvePlaceWithFallback } from '../services/plannerEngine.js';
 import { getVilniusNow, normalizeText } from '../utils/normalize.js';
 import { renderLayout } from '../views/layout.js';
 import { buildPlannerFaqSchema, renderPlannerPage } from '../views/planner.js';
@@ -440,186 +440,196 @@ export function createPagesRouter(db, opts = {}) {
     return next();
   }
 
-  function renderPlannerHandler(req, res) {
-    const lang = req.lang;
-    const now = getVilniusNow();
-    const emergencyStatus = getEmergencyStatus(db);
-    const topAlerts = getTopAlerts(db, lang);
-
-    const corridors = db
-      .prepare('SELECT slug, title_lt, title_json, route_numbers_json FROM corridors ORDER BY slug ASC')
-      .all();
-    const tariffRule = db.prepare('SELECT * FROM tariff_rules ORDER BY effective_from DESC LIMIT 1').get();
-
-    const fromRaw = String(req.query.from || '').trim();
-    const toRaw = String(req.query.to || '').trim();
-    const fromId = String(req.query.fromId || '').trim();
-    const toId = String(req.query.toId || '').trim();
-    const mode = req.query.mode === 'arrive_by' ? 'arrive_by' : 'depart_at';
-    const walkRadiusM = normalizeWalkRadiusM(req.query.walkRadiusM);
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '').trim())
-      ? String(req.query.date).trim()
-      : now.dateStr;
-    const timeHm = /^\d{1,2}:\d{2}$/.test(String(req.query.timeHm || '').trim())
-      ? String(req.query.timeHm).trim()
-      : now.timeHm;
-
-    let via = [];
+  async function renderPlannerHandler(req, res, next) {
     try {
-      via = parseViaInput(req.query.via, req.query.viaStopover).slice(0, 3);
-    } catch {
-      via = [];
-    }
+      const lang = req.lang;
+      const now = getVilniusNow();
+      const emergencyStatus = getEmergencyStatus(db);
+      const topAlerts = getTopAlerts(db, lang);
 
-    let planResult = null;
-    if ((fromId || fromRaw) && (toId || toRaw)) {
+      const corridors = db
+        .prepare('SELECT slug, title_lt, title_json, route_numbers_json FROM corridors ORDER BY slug ASC')
+        .all();
+      const tariffRule = db.prepare('SELECT * FROM tariff_rules ORDER BY effective_from DESC LIMIT 1').get();
+
+      const fromRaw = String(req.query.from || '').trim();
+      const toRaw = String(req.query.to || '').trim();
+      const fromId = String(req.query.fromId || '').trim();
+      const toId = String(req.query.toId || '').trim();
+      const mode = req.query.mode === 'arrive_by' ? 'arrive_by' : 'depart_at';
+      const walkRadiusM = normalizeWalkRadiusM(req.query.walkRadiusM);
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '').trim())
+        ? String(req.query.date).trim()
+        : now.dateStr;
+      const timeHm = /^\d{1,2}:\d{2}$/.test(String(req.query.timeHm || '').trim())
+        ? String(req.query.timeHm).trim()
+        : now.timeHm;
+
+      let via = [];
       try {
-        planResult = planJourney(db, {
-          from: fromId || fromRaw,
-          to: toId || toRaw,
-          via,
-          mode,
-          date,
-          timeHm,
-          walkRadiusM,
-          limit: 8,
-        });
+        via = parseViaInput(req.query.via, req.query.viaStopover).slice(0, 3);
       } catch {
-        planResult = { ok: false, error: 'planning_error', itineraries: [] };
+        via = [];
       }
-    }
 
-    let resolvedFrom = planResult?.from || null;
-    if (!resolvedFrom && (fromId || fromRaw)) {
-      try {
-        resolvedFrom = resolvePlace(db, fromId || fromRaw, { walkRadiusM });
-      } catch {
-        resolvedFrom = null;
+      let planResult = null;
+      if ((fromId || fromRaw) && (toId || toRaw)) {
+        try {
+          planResult = await planJourneyWithFallback(
+            db,
+            {
+              from: fromId || fromRaw,
+              to: toId || toRaw,
+              via,
+              mode,
+              date,
+              timeHm,
+              walkRadiusM,
+              limit: 8,
+            },
+            { fetchFn: opts.fetchFn }
+          );
+        } catch {
+          planResult = { ok: false, error: 'planning_error', itineraries: [] };
+        }
       }
-    }
-    let resolvedTo = planResult?.to || null;
-    if (!resolvedTo && (toId || toRaw)) {
-      try {
-        resolvedTo = resolvePlace(db, toId || toRaw, { walkRadiusM });
-      } catch {
-        resolvedTo = null;
+
+      let resolvedFrom = planResult?.from || null;
+      if (!resolvedFrom && (fromId || fromRaw)) {
+        try {
+          resolvedFrom = await resolvePlaceWithFallback(db, fromId || fromRaw, { walkRadiusM, fetchFn: opts.fetchFn });
+        } catch {
+          resolvedFrom = null;
+        }
       }
-    }
+      let resolvedTo = planResult?.to || null;
+      if (!resolvedTo && (toId || toRaw)) {
+        try {
+          resolvedTo = await resolvePlaceWithFallback(db, toId || toRaw, { walkRadiusM, fetchFn: opts.fetchFn });
+        } catch {
+          resolvedTo = null;
+        }
+      }
 
-    const bodyHtml = renderPlannerPage({
-      lang,
-      query: { from: fromRaw, to: toRaw, fromId, toId, via, mode, date, timeHm, walkRadiusM },
-      now,
-      planResult,
-      resolvedFrom,
-      resolvedTo,
-      corridors,
-      tariffRule,
-    });
-
-    const html = renderLayout({
-      lang,
-      title: t(lang, 'meta.titleHome'),
-      description: t(lang, 'meta.descriptionHome'),
-      pathname: `/${lang}/`,
-      activeNav: 'plan',
-      baseUrl,
-      emergencyStatus,
-      topAlerts,
-      breadcrumbs: [{ name: t(lang, 'nav.plan'), url: `/${lang}/` }],
-      extraSchemas: [buildPlannerFaqSchema(lang, tariffRule)],
-      bodyHtml,
-      pageData: {
-        page: 'planner',
+      const bodyHtml = renderPlannerPage({
         lang,
+        query: { from: fromRaw, to: toRaw, fromId, toId, via, mode, date, timeHm, walkRadiusM },
         now,
-        walkRadiusM: planResult?.walkRadiusM ?? walkRadiusM,
-        itineraries: planResult?.itineraries || [],
-        nearbyOriginStops: planResult?.nearbyOriginStops || [],
-        from: resolvedFrom,
-        to: resolvedTo,
-        i18n: {
-          loading: t(lang, 'planner.loading'),
-          noRoutesTitle: t(lang, 'planner.noRoutesTitle'),
-          noRoutesHint: t(lang, 'planner.noRoutesHint'),
-          nextDayTomorrowTitle: t(lang, 'planner.nextDayTomorrowTitle'),
-          nextDayTomorrowBody: t(lang, 'planner.nextDayTomorrowBody'),
-          nextDayFutureTitle: t(lang, 'planner.nextDayFutureTitle'),
-          nextDayFutureBody: t(lang, 'planner.nextDayFutureBody'),
-          resultsHeading: t(lang, 'planner.resultsHeading'),
-          directBadge: t(lang, 'planner.directBadge'),
-          transfersBadge: t(lang, 'planner.transfersBadge'),
-          minsUnit: t(lang, 'planner.minsUnit'),
-          rideLeg: t(lang, 'planner.rideLeg'),
-          transferLabel: t(lang, 'planner.transferLabel'),
-          walkLeg: t(lang, 'planner.walkLeg'),
-          stopoverAt: t(lang, 'planner.stopoverAt'),
-          fullFare: t(lang, 'planner.fullFare'),
-          halfFare: t(lang, 'planner.halfFare'),
-          discount80: t(lang, 'planner.discount80'),
-          studentFare: t(lang, 'planner.studentFare'),
-          viewOnMap: t(lang, 'routes.viewOnMap'),
-          stopTypeLabel: t(lang, 'planner.stopTypeLabel'),
-          addressTypeLabel: t(lang, 'planner.addressTypeLabel'),
-          cityConnectorBadge: t(lang, 'planner.cityConnectorBadge'),
-          citySeparateTicketNote: t(lang, 'planner.citySeparateTicketNote'),
-          vrapFareOnlyNote: t(lang, 'planner.vrapFareOnlyNote'),
-          recentSearches: t(lang, 'planner.recentSearches'),
-          snowToggleOn: t(lang, 'planner.snowToggleOn'),
-          snowToggleOff: t(lang, 'planner.snowToggleOff'),
-          busTrackGreeting: t(lang, 'planner.busTrackGreeting'),
-          copiedBtn: t(lang, 'ai.copiedBtn'),
-          rideTrolleybusLeg: t(lang, 'planner.rideTrolleybusLeg'),
-          boardGuidance: t(lang, 'planner.boardGuidance'),
-          transferGuidance: t(lang, 'planner.transferGuidance'),
-          transferSameStopGuidance: t(lang, 'planner.transferSameStopGuidance'),
-          juduSchemaLink: t(lang, 'planner.juduSchemaLink'),
-          juduGuidanceHint: t(lang, 'planner.juduGuidanceHint'),
-          mapRouteHeading: t(lang, 'planner.mapRouteHeading'),
-          mapOptionLabel: t(lang, 'planner.mapOptionLabel'),
-          mapStartLabel: t(lang, 'planner.mapStartLabel'),
-          mapTransferLabel: t(lang, 'planner.mapTransferLabel'),
-          mapEndLabel: t(lang, 'planner.mapEndLabel'),
-          viaLabel: t(lang, 'planner.viaLabel'),
-          removeVia: t(lang, 'planner.removeVia'),
-          stopsCount: t(lang, 'planner.stopsCount'),
-          inlineAlertTitle: t(lang, 'planner.inlineAlertTitle'),
-          overrideNotice: t(lang, 'routes.overrideNotice'),
-          estimatedFare: t(lang, 'planner.estimatedFare'),
-          walkRadiusLabel: t(lang, 'planner.walkRadiusLabel'),
-          walkRadiusExact: t(lang, 'planner.walkRadiusExact'),
-          walkRadiusOption: t(lang, 'planner.walkRadiusOption'),
-          walkRadiusKmOption: t(lang, 'planner.walkRadiusKmOption'),
-          nearbyStopsTitle: t(lang, 'planner.nearbyStopsTitle'),
-          nearbyStopsSub: t(lang, 'planner.nearbyStopsSub'),
-          locateStopBtn: t(lang, 'planner.locateStopBtn'),
-          mapFocusBoarding: t(lang, 'planner.mapFocusBoarding'),
-          mapFocusNearby: t(lang, 'planner.mapFocusNearby'),
-          mapFocusRoute: t(lang, 'planner.mapFocusRoute'),
-          mapFocusDest: t(lang, 'planner.mapFocusDest'),
-          nearbyBoardingBadge: t(lang, 'planner.nearbyBoardingBadge'),
-          platformsCount: t(lang, 'planner.platformsCount'),
-          nearestStopMeta: t(lang, 'planner.nearestStopMeta'),
-          settlementTypeLabel: t(lang, 'planner.settlementTypeLabel'),
-          streetTypeLabel: t(lang, 'planner.streetTypeLabel'),
-          openGoogleMaps: t(lang, 'planner.openGoogleMaps'),
-          moreOptionsToggle: t(lang, 'planner.moreOptionsToggle'),
-          detailsToggle: t(lang, 'planner.detailsToggle'),
-          nearbyStopsToggle: t(lang, 'planner.nearbyStopsToggle'),
-          alertsCompact: t(lang, 'planner.alertsCompact'),
-          mapToggleShow: t(lang, 'planner.mapToggleShow'),
-          mapToggleHide: t(lang, 'planner.mapToggleHide'),
-          openExternalMap: t(lang, 'routes.openExternalMap'),
-          colRoutes: t(lang, 'routes.colRoutes'),
-          colNextDepartures: t(lang, 'routes.colNextDepartures'),
-          locateOnMap: t(lang, 'routes.locateOnMap'),
-          planFromHere: t(lang, 'routes.planFromHere'),
-          currentStopBadge: t(lang, 'routes.currentStopBadge'),
-        },
-      },
-    });
+        planResult,
+        resolvedFrom,
+        resolvedTo,
+        corridors,
+        tariffRule,
+      });
 
-    return res.status(200).type('html').send(html);
+      const html = renderLayout({
+        lang,
+        title: t(lang, 'meta.titleHome'),
+        description: t(lang, 'meta.descriptionHome'),
+        pathname: `/${lang}/`,
+        activeNav: 'plan',
+        baseUrl,
+        emergencyStatus,
+        topAlerts,
+        breadcrumbs: [{ name: t(lang, 'nav.plan'), url: `/${lang}/` }],
+        extraSchemas: [buildPlannerFaqSchema(lang, tariffRule)],
+        bodyHtml,
+        pageData: {
+          page: 'planner',
+          lang,
+          now,
+          walkRadiusM: planResult?.walkRadiusM ?? walkRadiusM,
+          itineraries: planResult?.itineraries || [],
+          nearbyOriginStops: planResult?.nearbyOriginStops || [],
+          from: resolvedFrom,
+          to: resolvedTo,
+          i18n: {
+            loading: t(lang, 'planner.loading'),
+            noRoutesTitle: t(lang, 'planner.noRoutesTitle'),
+            noRoutesHint: t(lang, 'planner.noRoutesHint'),
+            nextDayTomorrowTitle: t(lang, 'planner.nextDayTomorrowTitle'),
+            nextDayTomorrowBody: t(lang, 'planner.nextDayTomorrowBody'),
+            nextDayFutureTitle: t(lang, 'planner.nextDayFutureTitle'),
+            nextDayFutureBody: t(lang, 'planner.nextDayFutureBody'),
+            resultsHeading: t(lang, 'planner.resultsHeading'),
+            directBadge: t(lang, 'planner.directBadge'),
+            transfersBadge: t(lang, 'planner.transfersBadge'),
+            minsUnit: t(lang, 'planner.minsUnit'),
+            rideLeg: t(lang, 'planner.rideLeg'),
+            transferLabel: t(lang, 'planner.transferLabel'),
+            walkLeg: t(lang, 'planner.walkLeg'),
+            stopoverAt: t(lang, 'planner.stopoverAt'),
+            fullFare: t(lang, 'planner.fullFare'),
+            halfFare: t(lang, 'planner.halfFare'),
+            discount80: t(lang, 'planner.discount80'),
+            studentFare: t(lang, 'planner.studentFare'),
+            viewOnMap: t(lang, 'routes.viewOnMap'),
+            stopTypeLabel: t(lang, 'planner.stopTypeLabel'),
+            addressTypeLabel: t(lang, 'planner.addressTypeLabel'),
+            cityConnectorBadge: t(lang, 'planner.cityConnectorBadge'),
+            citySeparateTicketNote: t(lang, 'planner.citySeparateTicketNote'),
+            vrapFareOnlyNote: t(lang, 'planner.vrapFareOnlyNote'),
+            recentSearches: t(lang, 'planner.recentSearches'),
+            snowToggleOn: t(lang, 'planner.snowToggleOn'),
+            snowToggleOff: t(lang, 'planner.snowToggleOff'),
+            busTrackGreeting: t(lang, 'planner.busTrackGreeting'),
+            copiedBtn: t(lang, 'ai.copiedBtn'),
+            rideTrolleybusLeg: t(lang, 'planner.rideTrolleybusLeg'),
+            boardGuidance: t(lang, 'planner.boardGuidance'),
+            transferGuidance: t(lang, 'planner.transferGuidance'),
+            transferSameStopGuidance: t(lang, 'planner.transferSameStopGuidance'),
+            juduSchemaLink: t(lang, 'planner.juduSchemaLink'),
+            juduGuidanceHint: t(lang, 'planner.juduGuidanceHint'),
+            mapRouteHeading: t(lang, 'planner.mapRouteHeading'),
+            mapOptionLabel: t(lang, 'planner.mapOptionLabel'),
+            mapStartLabel: t(lang, 'planner.mapStartLabel'),
+            mapTransferLabel: t(lang, 'planner.mapTransferLabel'),
+            mapEndLabel: t(lang, 'planner.mapEndLabel'),
+            viaLabel: t(lang, 'planner.viaLabel'),
+            removeVia: t(lang, 'planner.removeVia'),
+            stopsCount: t(lang, 'planner.stopsCount'),
+            inlineAlertTitle: t(lang, 'planner.inlineAlertTitle'),
+            overrideNotice: t(lang, 'routes.overrideNotice'),
+            estimatedFare: t(lang, 'planner.estimatedFare'),
+            walkRadiusLabel: t(lang, 'planner.walkRadiusLabel'),
+            walkRadiusExact: t(lang, 'planner.walkRadiusExact'),
+            walkRadiusOption: t(lang, 'planner.walkRadiusOption'),
+            walkRadiusKmOption: t(lang, 'planner.walkRadiusKmOption'),
+            nearbyStopsTitle: t(lang, 'planner.nearbyStopsTitle'),
+            nearbyStopsSub: t(lang, 'planner.nearbyStopsSub'),
+            locateStopBtn: t(lang, 'planner.locateStopBtn'),
+            mapFocusBoarding: t(lang, 'planner.mapFocusBoarding'),
+            mapFocusNearby: t(lang, 'planner.mapFocusNearby'),
+            mapFocusRoute: t(lang, 'planner.mapFocusRoute'),
+            mapFocusDest: t(lang, 'planner.mapFocusDest'),
+            nearbyBoardingBadge: t(lang, 'planner.nearbyBoardingBadge'),
+            platformsCount: t(lang, 'planner.platformsCount'),
+            nearestStopMeta: t(lang, 'planner.nearestStopMeta'),
+            settlementTypeLabel: t(lang, 'planner.settlementTypeLabel'),
+            streetTypeLabel: t(lang, 'planner.streetTypeLabel'),
+            placeTypeLabel: t(lang, 'planner.placeTypeLabel'),
+            businessTypeLabel: t(lang, 'planner.businessTypeLabel'),
+            openGoogleMaps: t(lang, 'planner.openGoogleMaps'),
+            moreOptionsToggle: t(lang, 'planner.moreOptionsToggle'),
+            detailsToggle: t(lang, 'planner.detailsToggle'),
+            nearbyStopsToggle: t(lang, 'planner.nearbyStopsToggle'),
+            alertsCompact: t(lang, 'planner.alertsCompact'),
+            mapToggleShow: t(lang, 'planner.mapToggleShow'),
+            mapToggleHide: t(lang, 'planner.mapToggleHide'),
+            openExternalMap: t(lang, 'routes.openExternalMap'),
+            colRoutes: t(lang, 'routes.colRoutes'),
+            colNextDepartures: t(lang, 'routes.colNextDepartures'),
+            locateOnMap: t(lang, 'routes.locateOnMap'),
+            planFromHere: t(lang, 'routes.planFromHere'),
+            currentStopBadge: t(lang, 'routes.currentStopBadge'),
+          },
+        },
+      });
+
+      return res.status(200).type('html').send(html);
+    } catch (err) {
+      return next(err);
+    }
   }
 
   router.get('/:lang', requireValidLang, renderPlannerHandler);

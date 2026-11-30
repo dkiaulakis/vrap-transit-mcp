@@ -1,8 +1,8 @@
 import express from 'express';
 import { z } from 'zod';
 import { getEmergencyStatus } from '../services/emergencyService.js';
-import { searchPlaces, liveRcFallback } from '../services/addressService.js';
-import { planJourney, activeServiceIdsForDate, addDaysIso } from '../services/plannerEngine.js';
+import { searchPlaces, searchPlacesWithExternal, liveRcFallback } from '../services/addressService.js';
+import { planJourneyWithFallback, activeServiceIdsForDate, addDaysIso } from '../services/plannerEngine.js';
 import { matchRouteAnnouncements } from '../services/announcementMatcher.js';
 import { createLostFoundTicket, getLostFoundTicket } from '../services/lostFoundService.js';
 import { formatSecToHm, getVilniusNow, haversineKm, naturalRouteSort, normalizeText } from '../utils/normalize.js';
@@ -66,16 +66,23 @@ export function parseViaInput(rawVia, rawStopovers) {
   return items
     .map((item, idx) => {
       if (item && typeof item === 'object') {
-        const query = String(item.query || item.name || item.stopId || item.rcId || '').trim();
+        const query = String(item.query || item.name || item.stopId || item.rcId || item.jaKodas || '').trim();
         const stopoverMin = Number(item.stopoverMin ?? stopoversArr[idx] ?? 0);
         return {
-          query: item.stopId ? `stop:${item.stopId}` : item.rcId ? `rc:${item.rcId}` : query,
+          query: item.stopId ? `stop:${item.stopId}` : item.rcId ? `rc:${item.rcId}` : item.jaKodas ? `jar:${item.jaKodas}` : query,
           stopoverMin,
         };
       }
       const str = String(item || '').trim();
       const colonMatch = str.match(/^(.*?):(0|15|30|60)$/);
-      if (colonMatch && !str.startsWith('stop:') && !str.startsWith('rc:')) {
+      if (
+        colonMatch &&
+        !str.startsWith('stop:') &&
+        !str.startsWith('rc:') &&
+        !str.startsWith('coord:') &&
+        !str.startsWith('poi:') &&
+        !str.startsWith('jar:')
+      ) {
         return {
           query: colonMatch[1].trim(),
           stopoverMin: Number(colonMatch[2]),
@@ -582,6 +589,7 @@ export function createApiRouter(db, opts = {}) {
       stops: db.prepare('SELECT COUNT(*) AS c FROM stops').get().c,
       announcements: db.prepare('SELECT COUNT(*) AS c FROM announcements').get().c,
       rcAddresses: db.prepare('SELECT COUNT(*) AS c FROM rc_addresses').get().c,
+      jarEntities: db.prepare('SELECT COUNT(*) AS c FROM jar_entities').get().c,
       legacyCharts: db.prepare('SELECT COUNT(*) AS c FROM vrap_legacy_charts').get().c,
     };
     return res.status(200).json({
@@ -603,35 +611,7 @@ export function createApiRouter(db, opts = {}) {
     if (!q) {
       return res.status(200).json({ ok: true, query: '', results: [] });
     }
-    const rawLocal = searchPlaces(db, q, { limit: Math.max(limit * 2, 20) });
-    const seenNormStops = new Set();
-    const local = [];
-    for (const item of rawLocal) {
-      if (item.source === 'stop') {
-        const normKey = item.normLabel || normalizeText(item.label || '');
-        if (seenNormStops.has(normKey)) continue;
-        seenNormStops.add(normKey);
-        const preferredStopId =
-          (Array.isArray(item.stopIds) && item.stopIds.find((id) => !String(id).startsWith('judu_'))) ||
-          item.stopId;
-        local.push({
-          ...item,
-          stopId: preferredStopId,
-          id: `stop:${preferredStopId}`,
-        });
-      } else {
-        local.push(item);
-      }
-      if (local.length >= limit) break;
-    }
-    const hasRc = local.some((p) => p.source === 'rc' || p.source === 'rc_live');
-    let combined = local;
-    if (!hasRc && q.length >= 3) {
-      const live = await liveRcFallback(q, { db, limit, fetchFn: opts.fetchFn });
-      if (live.length > 0) {
-        combined = [...local, ...live].slice(0, limit);
-      }
-    }
+    const combined = await searchPlacesWithExternal(db, q, { limit, fetchFn: opts.fetchFn });
     return res.status(200).json({ ok: true, query: q, results: combined });
   });
 
@@ -679,7 +659,7 @@ export function createApiRouter(db, opts = {}) {
     }
 
     try {
-      const result = planJourney(db, parsed.data);
+      const result = await planJourneyWithFallback(db, parsed.data, { fetchFn: opts.fetchFn });
       return res.status(200).json(result);
     } catch (err) {
       return res.status(400).json({ ok: false, error: 'planning_error', message: err.message });

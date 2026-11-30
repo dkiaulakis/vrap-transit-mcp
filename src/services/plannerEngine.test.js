@@ -5,9 +5,11 @@ import { initSchema } from '../db/schema.js';
 import { normalizeText } from '../utils/normalize.js';
 import {
   resolvePlace,
+  resolvePlaceWithFallback,
   activeServiceIdsForDate,
   addDaysIso,
-  planJourney
+  planJourney,
+  planJourneyWithFallback
 } from './plannerEngine.js';
 
 function seedTransitDb() {
@@ -800,6 +802,105 @@ test('plannerEngine: selectable walkRadiusM combines nearby stops, resolves LT g
   assert.ok(!spSigs.some((s) => s.arr === '08:54'), `Dominated 08:54 must be pruned: ${JSON.stringify(spSigs)}`);
   assert.ok(!spSigs.some((s) => s.dep === '07:32' && s.arr === '08:59'), `Dominated 07:32->08:59 must be pruned: ${JSON.stringify(spSigs)}`);
   assert.ok(spSigs.some((s) => s.dep === '08:11' && s.arr === '08:59'));
+
+  db.close();
+});
+
+test('plannerEngine: resolvePlace supports coord:/jar: + resolvePlaceWithFallback/planJourneyWithFallback resolve external POIs & cache JAR coords', async () => {
+  const db = seedTransitDb();
+
+  // Add stops & trip connecting Nemenčinė -> Pilaitės pr. near Paysera (54.699148, 25.213819)
+  db.prepare('INSERT INTO stops (stop_id, stop_name, norm_name, stop_lat, stop_lon) VALUES (?, ?, ?, ?, ?)').run(
+    'PIL_1',
+    'Pilaitės pr.',
+    normalizeText('Pilaitės pr.'),
+    54.7002,
+    25.2142
+  );
+  db.prepare('INSERT INTO stop_times (trip_id, arrival_sec, departure_sec, stop_id, stop_sequence) VALUES (?, ?, ?, ?, ?)').run(
+    'T122_0700',
+    7 * 3600 + 3600,
+    7 * 3600 + 3600,
+    'PIL_1',
+    6
+  );
+
+  // Sync coord: resolution inside Vilnius bbox
+  const poiPlace = resolvePlace(db, 'coord:54.699148,25.213819|Paysera — Pilaitės pr. 16', { walkRadiusM: 1000 });
+  assert.ok(poiPlace);
+  assert.equal(poiPlace.kind, 'poi');
+  assert.equal(poiPlace.label, 'Paysera — Pilaitės pr. 16');
+  assert.ok(poiPlace.stopIds.includes('PIL_1'));
+
+  // Reject out-of-bounds coord:
+  assert.equal(resolvePlace(db, 'coord:40.7128,-74.0060|NYC'), null);
+
+  // Sync jar: returns null when lat/lon NULL, returns place when lat/lon present
+  db.prepare(`
+    INSERT INTO jar_entities (ja_kodas, name, norm_name, address, norm_address, municipality, street, house_nr, postal_code, updated_at)
+    VALUES ('300060819', 'Paysera LT, UAB', 'paysera lt uab', 'Vilnius, Pilaitės pr. 16, LT-04352', 'vilnius pilaites pr 16 lt 04352', 'Vilniaus m. sav.', 'Pilaitės pr.', '16', 'LT-04352', '2026-11-30T00:00:00Z')
+  `).run();
+  assert.equal(resolvePlace(db, 'jar:300060819'), null);
+
+  let photonCalls = 0;
+  const mockFetch = async () => {
+    photonCalls += 1;
+    return {
+      ok: true,
+      json: async () => ({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [25.2138191, 54.6991484] },
+            properties: {
+              countrycode: 'LT',
+              city: 'Vilnius',
+              street: 'Pilaitės pr.',
+              housenumber: '16',
+              name: 'Paysera',
+              osm_key: 'amenity',
+              osm_value: 'bank'
+            }
+          }
+        ]
+      })
+    };
+  };
+
+  // Async JAR resolution geocodes once via Photon and caches coordinates back to jar_entities
+  const jarResolved = await resolvePlaceWithFallback(db, 'jar:300060819', { fetchFn: mockFetch, walkRadiusM: 1000 });
+  assert.ok(jarResolved);
+  assert.equal(jarResolved.kind, 'business');
+  assert.ok(jarResolved.stopIds.includes('PIL_1'));
+  const cachedRow = db.prepare('SELECT lat, lon, nearest_stop_id FROM jar_entities WHERE ja_kodas = ?').get('300060819');
+  assert.ok(Number.isFinite(cachedRow.lat) && Math.abs(cachedRow.lat - 54.6991484) < 1e-4);
+  assert.equal(cachedRow.nearest_stop_id, 'PIL_1');
+
+  // Sync jar: now succeeds immediately without network
+  const jarSyncAfter = resolvePlace(db, 'jar:300060819', { walkRadiusM: 1000 });
+  assert.ok(jarSyncAfter);
+  assert.equal(jarSyncAfter.id, 'jar:300060819');
+
+  // Async planJourneyWithFallback for local RC address -> plain-text external POI 'Paysera'
+  const plan = await planJourneyWithFallback(
+    db,
+    {
+      from: 'Kalno g. 5, Nemenčinė',
+      to: 'Paysera',
+      mode: 'depart_at',
+      date: '2026-11-30',
+      timeHm: '06:45',
+      walkRadiusM: 1000,
+      limit: 5
+    },
+    { fetchFn: mockFetch }
+  );
+  assert.equal(plan.ok, true);
+  assert.equal(plan.to.kind, 'poi');
+  assert.ok(plan.to.label.includes('Paysera'));
+  assert.ok(plan.itineraries.length >= 1);
+  assert.ok(photonCalls >= 1);
 
   db.close();
 });

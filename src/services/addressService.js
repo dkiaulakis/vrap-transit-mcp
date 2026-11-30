@@ -13,26 +13,67 @@ const RC_SETTLEMENT_ENDPOINT =
   'https://get.data.gov.lt/datasets/gov/rc/ar/gyvenamojivietove/GyvenamojiVietove';
 const RC_STREET_ENDPOINT =
   'https://get.data.gov.lt/datasets/gov/rc/ar/gatve/Gatve';
+const PHOTON_ENDPOINT = 'https://photon.komoot.io/api/';
+
+export const VILNIUS_BBOX = {
+  minLon: 24.5,
+  minLat: 54.3,
+  maxLon: 26.05,
+  maxLat: 55.25
+};
+const VILNIUS_CENTER = { lat: 54.6872, lon: 25.2797 };
+const MAX_POI_STOP_DIST_M = 15_000;
 
 const CACHE_MAX_ENTRIES = 200;
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const DEFAULT_TIMEOUT_MS = 2500;
 
 const liveRcCache = new Map();
+const livePoiCache = new Map();
 
 const KIND_WEIGHT = {
   hub: -1,
   stop: 0,
   settlement: 1,
   street: 2,
-  building: 3
+  building: 3,
+  poi: 4,
+  business: 5
 };
 
 const VILNIUS_QUERY_RE = /^(?:vilni|wiln|вильн)/i;
 
-/** Clear the in-memory live RC fallback LRU cache (useful for testing). */
+/** Clear the in-memory live POI cache (useful for testing). */
+export function clearLivePoiCache() {
+  livePoiCache.clear();
+}
+
+/** Clear the in-memory live RC and POI LRU caches (useful for testing). */
 export function clearLiveRcCache() {
   liveRcCache.clear();
+  livePoiCache.clear();
+}
+
+/** Check whether WGS84 coordinates fall strictly within the Vilnius City + District bounding box. */
+export function isWithinVilniusBbox(lat, lon) {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    lat >= VILNIUS_BBOX.minLat &&
+    lat <= VILNIUS_BBOX.maxLat &&
+    lon >= VILNIUS_BBOX.minLon &&
+    lon <= VILNIUS_BBOX.maxLon
+  );
+}
+
+/** Encode external coordinates + safe display label into a compact coord place identifier. */
+export function buildCoordPlaceId(lat, lon, label) {
+  const safeLabel = String(label || '')
+    .replace(/[|\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+  return `coord:${Number(lat).toFixed(6)},${Number(lon).toFixed(6)}|${safeLabel}`;
 }
 
 /**
@@ -252,27 +293,68 @@ function queryLocalRc(db, ftsQuery, norm, fetchLimit) {
     .all(`%${norm}%`, fetchLimit);
 }
 
-function lruGet(key) {
-  const entry = liveRcCache.get(key);
+function lruGetFrom(cacheMap, key) {
+  const entry = cacheMap.get(key);
   if (!entry) return null;
   if (Date.now() > entry.expiresAt) {
-    liveRcCache.delete(key);
+    cacheMap.delete(key);
     return null;
   }
-  // Refresh LRU recency
-  liveRcCache.delete(key);
-  liveRcCache.set(key, entry);
+  cacheMap.delete(key);
+  cacheMap.set(key, entry);
   return entry.value;
 }
 
-function lruSet(key, value) {
-  if (liveRcCache.has(key)) {
-    liveRcCache.delete(key);
-  } else if (liveRcCache.size >= CACHE_MAX_ENTRIES) {
-    const oldestKey = liveRcCache.keys().next().value;
-    if (oldestKey !== undefined) liveRcCache.delete(oldestKey);
+function lruSetInto(cacheMap, key, value) {
+  if (cacheMap.has(key)) {
+    cacheMap.delete(key);
+  } else if (cacheMap.size >= CACHE_MAX_ENTRIES) {
+    const oldestKey = cacheMap.keys().next().value;
+    if (oldestKey !== undefined) cacheMap.delete(oldestKey);
   }
-  liveRcCache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+  cacheMap.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+}
+
+function findNearestStopForCoords(db, lat, lon) {
+  if (!db || !isWithinVilniusBbox(lat, lon)) return null;
+  const latDelta = 0.14;
+  const lonDelta = 0.24;
+  let rows = [];
+  try {
+    rows = db
+      .prepare(`
+        SELECT stop_id, stop_lat, stop_lon
+        FROM stops
+        WHERE stop_lat BETWEEN ? AND ?
+          AND stop_lon BETWEEN ? AND ?
+      `)
+      .all(lat - latDelta, lat + latDelta, lon - lonDelta, lon + lonDelta);
+  } catch {
+    return null;
+  }
+  if (rows.length === 0) {
+    try {
+      const anyStop = db.prepare('SELECT 1 FROM stops LIMIT 1').get();
+      if (anyStop) return { stopId: null, distM: null, tooFar: true };
+    } catch {
+      // ignore if stops missing
+    }
+    return null;
+  }
+  let bestStopId = null;
+  let bestKm = Infinity;
+  for (const s of rows) {
+    const km = haversineKm(lat, lon, s.stop_lat, s.stop_lon);
+    if (km < bestKm) {
+      bestKm = km;
+      bestStopId = s.stop_id;
+    }
+  }
+  const distM = Math.round(bestKm * 1000);
+  if (distM > MAX_POI_STOP_DIST_M) {
+    return { stopId: bestStopId, distM, tooFar: true };
+  }
+  return { stopId: bestStopId, distM, tooFar: false };
 }
 
 function extractCoordinates(item) {
@@ -353,7 +435,7 @@ export async function liveRcFallback(query, opts = {}) {
   }
 
   const cacheKey = `${norm}:${limit}`;
-  const cached = lruGet(cacheKey);
+  const cached = lruGetFrom(liveRcCache, cacheKey);
   if (cached) return cached;
 
   if (typeof fetchFn !== 'function') return [];
@@ -380,8 +462,218 @@ export async function liveRcFallback(query, opts = {}) {
     )
     .slice(0, limit);
 
-  lruSet(cacheKey, combined);
+  lruSetInto(liveRcCache, cacheKey, combined);
   return combined;
+}
+
+function normalizePhotonFeature(feature) {
+  const coords = feature?.geometry?.coordinates;
+  if (!Array.isArray(coords) || coords.length < 2) return null;
+  const lon = Number(coords[0]);
+  const lat = Number(coords[1]);
+  if (!isWithinVilniusBbox(lat, lon)) return null;
+
+  const props = feature?.properties || {};
+  const countryCode = String(props.countrycode || '').trim().toUpperCase();
+  if (countryCode && countryCode !== 'LT') return null;
+
+  const rawName = String(props.name || '').trim();
+  const street = String(props.street || '').trim();
+  const houseNr = String(props.housenumber || '').trim();
+  const city = String(props.city || props.town || props.village || props.municipality || props.county || '').trim();
+  const streetAddr = street ? (houseNr ? `${street} ${houseNr}` : street) : '';
+
+  let label = rawName;
+  let kind = 'poi';
+  let subtitleParts = [];
+
+  if (!label && streetAddr) {
+    label = streetAddr;
+    kind = houseNr ? 'building' : 'street';
+    if (city && city !== label) subtitleParts.push(city);
+  } else if (label) {
+    if (props.osm_key === 'highway' && !houseNr && !street) {
+      kind = 'street';
+    } else if (props.osm_key === 'place' && !streetAddr) {
+      kind = 'settlement';
+    } else {
+      kind = 'poi';
+    }
+    if (streetAddr && normalizeText(streetAddr) !== normalizeText(label)) {
+      subtitleParts.push(streetAddr);
+    }
+    if (city && normalizeText(city) !== normalizeText(label)) {
+      subtitleParts.push(city);
+    }
+  } else {
+    return null;
+  }
+
+  const subtitle = subtitleParts.join(', ');
+  const idLabel =
+    streetAddr && !label.includes(streetAddr)
+      ? `${label} — ${streetAddr}${city ? `, ${city}` : ''}`
+      : subtitle
+        ? `${label}, ${subtitle}`
+        : label;
+
+  return {
+    source: 'osm_photon',
+    id: buildCoordPlaceId(lat, lon, idLabel),
+    kind,
+    label,
+    normLabel: normalizeText(label),
+    subtitle: subtitle || null,
+    municipality: city || 'Vilniaus regionas',
+    street: street || null,
+    houseNr: houseNr || null,
+    lat,
+    lon
+  };
+}
+
+/**
+ * Bounded (default 2.5s) live OpenStreetMap Photon POI/business/house-number geocoder
+ * strictly constrained to the Vilnius City + District bounding box and LT countrycode.
+ */
+export async function livePoiFallback(query, opts = {}) {
+  const { norm, tokens } = buildSafeFtsQuery(query);
+  if (!norm) return [];
+
+  const {
+    db = null,
+    fetchFn = globalThis.fetch,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    limit = 8
+  } = opts;
+
+  if (typeof fetchFn !== 'function') return [];
+
+  const cacheKey = `${norm}:${limit}`;
+  let baseItems = lruGetFrom(livePoiCache, cacheKey);
+
+  if (!baseItems) {
+    const fetchLimit = Math.max(limit * 2, 12);
+    const bboxParam = `${VILNIUS_BBOX.minLon},${VILNIUS_BBOX.minLat},${VILNIUS_BBOX.maxLon},${VILNIUS_BBOX.maxLat}`;
+    const url =
+      `${PHOTON_ENDPOINT}?q=${encodeURIComponent(String(query).trim())}` +
+      `&bbox=${bboxParam}&lat=${VILNIUS_CENTER.lat}&lon=${VILNIUS_CENTER.lon}&limit=${fetchLimit}`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetchFn(url, {
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'VRAP-Transit-Planner/1.0 (https://vrap.mpro.site)'
+        }
+      });
+      if (!res || !res.ok) return [];
+      const data = await res.json();
+      const features = Array.isArray(data?.features) ? data.features : [];
+      const deduped = new Map();
+      for (const feat of features) {
+        const item = normalizePhotonFeature(feat);
+        if (!item) continue;
+        const key = `${item.normLabel}|${normalizeText(item.subtitle || '')}`;
+        if (!deduped.has(key)) deduped.set(key, item);
+      }
+      baseItems = Array.from(deduped.values())
+        .sort((a, b) =>
+          compareRankTuples(
+            scorePlaceMatch(a.normLabel, norm, tokens, a.kind),
+            scorePlaceMatch(b.normLabel, norm, tokens, b.kind)
+          )
+        )
+        .slice(0, Math.max(limit, 8));
+      lruSetInto(livePoiCache, cacheKey, baseItems);
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const enriched = [];
+  for (const item of baseItems) {
+    const nearest = findNearestStopForCoords(db, item.lat, item.lon);
+    if (nearest?.tooFar) continue;
+    enriched.push({
+      ...item,
+      nearestStopId: nearest?.stopId || null,
+      nearestStopDistM: nearest?.distM ?? null
+    });
+    if (enriched.length >= limit) break;
+  }
+  return enriched;
+}
+
+/**
+ * Search local active Vilnius City + District Registrų Centras JAR business entities (jar_entities_fts).
+ */
+export function searchJarEntities(db, query, opts = {}) {
+  if (!db) return [];
+  const limit = Math.max(1, Math.min(Number(opts.limit) || 6, 30));
+  const { norm, tokens, ftsQuery } = buildSafeFtsQuery(query);
+  if (!norm || !ftsQuery) return [];
+
+  const fetchWindow = Math.max(limit * 4, 24);
+  let rows = [];
+  try {
+    rows = db
+      .prepare(`
+        SELECT j.ja_kodas, j.name, j.norm_name, j.address, j.norm_address, j.municipality,
+               j.street, j.house_nr, j.postal_code, j.lat, j.lon,
+               j.nearest_stop_id, j.nearest_stop_dist_m
+        FROM jar_entities_fts f
+        JOIN jar_entities j ON j.ja_kodas = f.ja_kodas
+        WHERE jar_entities_fts MATCH ?
+        LIMIT ?
+      `)
+      .all(ftsQuery, fetchWindow);
+
+    if (rows.length === 0) {
+      rows = db
+        .prepare(`
+          SELECT ja_kodas, name, norm_name, address, norm_address, municipality,
+                 street, house_nr, postal_code, lat, lon,
+                 nearest_stop_id, nearest_stop_dist_m
+          FROM jar_entities
+          WHERE norm_name LIKE ?
+          LIMIT ?
+        `)
+        .all(`%${norm}%`, fetchWindow);
+    }
+  } catch {
+    return [];
+  }
+
+  return rows
+    .map((r) => ({
+      source: 'jar',
+      id: `jar:${r.ja_kodas}`,
+      jaKodas: r.ja_kodas,
+      kind: 'business',
+      label: r.name,
+      normLabel: r.norm_name,
+      subtitle: r.address,
+      municipality: r.municipality,
+      street: r.street || null,
+      houseNr: r.house_nr || null,
+      postalCode: r.postal_code || null,
+      lat: Number.isFinite(r.lat) ? r.lat : null,
+      lon: Number.isFinite(r.lon) ? r.lon : null,
+      nearestStopId: r.nearest_stop_id || null,
+      nearestStopDistM: r.nearest_stop_dist_m ?? null
+    }))
+    .sort((a, b) =>
+      compareRankTuples(
+        scorePlaceMatch(a.normLabel, norm, tokens, 'business'),
+        scorePlaceMatch(b.normLabel, norm, tokens, 'business')
+      )
+    )
+    .slice(0, limit);
 }
 
 /**
@@ -463,4 +755,103 @@ export function searchPlaces(db, query, opts = {}) {
   );
 
   return attachRoutesToStopResults(db, all.slice(0, limit));
+}
+
+function dedupeLocalStops(rawLocal, limit) {
+  const seenNormStops = new Set();
+  const out = [];
+  for (const item of rawLocal) {
+    if (item.source === 'stop') {
+      const normKey = item.normLabel || normalizeText(item.label || '');
+      if (seenNormStops.has(normKey)) continue;
+      seenNormStops.add(normKey);
+      const preferredStopId =
+        (Array.isArray(item.stopIds) && item.stopIds.find((id) => !String(id).startsWith('judu_'))) ||
+        item.stopId;
+      out.push({
+        ...item,
+        stopId: preferredStopId,
+        id: `stop:${preferredStopId}`
+      });
+    } else {
+      out.push(item);
+    }
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function isDuplicateJarAgainstExternal(jarItem, externalItems) {
+  const jarStreet = normalizeText(jarItem.street || '');
+  const jarHouse = normalizeText(jarItem.houseNr || '');
+  const jarToks = jarItem.normLabel.split(' ').filter(Boolean);
+  const jarFirstTok = jarToks[0] || '';
+  for (const ext of externalItems) {
+    if (ext.normLabel === jarItem.normLabel && normalizeText(ext.subtitle || '') === normalizeText(jarItem.subtitle || '')) {
+      return true;
+    }
+    const extStreet = normalizeText(ext.street || '');
+    const extHouse = normalizeText(ext.houseNr || '');
+    const extFirstTok = (ext.normLabel || '').split(' ').filter(Boolean)[0] || '';
+    if (
+      jarStreet &&
+      jarHouse &&
+      extStreet === jarStreet &&
+      extHouse === jarHouse &&
+      jarFirstTok.length >= 3 &&
+      jarFirstTok === extFirstTok
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Unified async place search across local stops/RC, local JAR businesses, and live bounded
+ * external fallbacks (OSM Photon Vilnius bbox + RC Spinta).
+ */
+export async function searchPlacesWithExternal(db, query, opts = {}) {
+  const q = String(query || '').trim();
+  const limit = Math.max(1, Math.min(Number(opts.limit) || 12, 50));
+  if (!q) return [];
+
+  const { norm, tokens } = buildSafeFtsQuery(q);
+  const rawLocal = searchPlaces(db, q, { limit: Math.max(limit * 2, 20) });
+  const local = dedupeLocalStops(rawLocal, limit);
+
+  const variantSpecs = norm.length >= 4
+    ? expandLithuanianQueryVariants(norm).map((v) => buildSafeFtsQuery(v)).filter((v) => v.norm)
+    : [];
+  const hasStrongLocalMatch = local.some((item) => {
+    if (computeMatchTier(item.normLabel || '', norm, tokens) <= 1) return true;
+    return variantSpecs.some((v) => computeMatchTier(item.normLabel || '', v.norm, v.tokens) <= 1);
+  });
+
+  const hasDigit = /\d/.test(q);
+  const hasRc = local.some((p) => p.source === 'rc' || p.source === 'rc_live');
+  const jarHits = searchJarEntities(db, q, { limit: Math.min(limit, 6) });
+
+  let poiResults = [];
+  if (q.length >= 3 && opts.enableLiveExternal !== false && (!hasStrongLocalMatch || hasDigit || local.length === 0)) {
+    poiResults = await livePoiFallback(q, { db, limit: Math.min(limit, 8), fetchFn: opts.fetchFn });
+  }
+
+  let rcLiveResults = [];
+  if (!hasRc && poiResults.length === 0 && q.length >= 3 && opts.enableLiveExternal !== false) {
+    rcLiveResults = await liveRcFallback(q, { db, limit: Math.min(limit, 8), fetchFn: opts.fetchFn });
+  }
+
+  const dedupedJar = jarHits.filter((j) => !isDuplicateJarAgainstExternal(j, poiResults));
+
+  let merged;
+  if (hasDigit && poiResults.length > 0) {
+    const exactBuildings = poiResults.filter((p) => p.kind === 'building');
+    const otherPois = poiResults.filter((p) => p.kind !== 'building');
+    merged = [...exactBuildings, ...local, ...otherPois, ...dedupedJar, ...rcLiveResults];
+  } else {
+    merged = [...local, ...poiResults, ...dedupedJar, ...rcLiveResults];
+  }
+
+  return merged.slice(0, limit);
 }

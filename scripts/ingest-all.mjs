@@ -4,6 +4,7 @@ import { openDatabase } from '../src/db/schema.js';
 import { ingestVrap } from './ingest-vrap.mjs';
 import { ingestGtfs } from './ingest-gtfs.mjs';
 import { ingestRcAddresses } from './ingest-rc-addresses.mjs';
+import { ingestJarBusinesses } from './ingest-jar-businesses.mjs';
 import { auditContradictions } from './audit-contradictions.mjs';
 
 const REQUIRED_MINIMUMS = [
@@ -55,11 +56,19 @@ export async function runAll(opts = {}) {
     const gtfsStats = await ingestGtfs(db, { force: Boolean(opts.force) });
     console.log('      -> gtfs:', JSON.stringify(gtfsStats));
 
-    console.log('[3/4] Ingesting Registrų Centras Spinta addresses & geometries...');
+    console.log('[3/5] Ingesting Registrų Centras Spinta addresses & geometries...');
     const rcStats = await ingestRcAddresses(db);
     console.log('      -> rc:', JSON.stringify(rcStats));
 
-    console.log('[4/4] Running OCR + programmatic contradiction audit...');
+    console.log('[4/5] Ingesting Registrų Centras JAR active Vilnius businesses...');
+    try {
+      const jarStats = await ingestJarBusinesses(db);
+      console.log('      -> jar:', JSON.stringify(jarStats));
+    } catch (jarErr) {
+      console.warn('      -> jar skipped (non-fatal):', jarErr?.message || jarErr);
+    }
+
+    console.log('[5/5] Running OCR + programmatic contradiction audit...');
     const auditRes = await auditContradictions(db);
     console.log('      -> audit:', JSON.stringify({
       contradictionsCount: auditRes.contradictionsCount,
@@ -69,7 +78,7 @@ export async function runAll(opts = {}) {
 
     const tables = [
       'agencies', 'corridors', 'routes', 'stops', 'calendar', 'calendar_dates',
-      'trips', 'stop_times', 'shapes', 'vrap_legacy_charts', 'rc_addresses',
+      'trips', 'stop_times', 'shapes', 'vrap_legacy_charts', 'rc_addresses', 'jar_entities',
       'announcements', 'site_pages', 'monthly_passes', 'tariff_rules',
       'timetable_overrides', 'data_contradictions', 'site_audit_meta', 'sync_runs'
     ];
