@@ -1,5 +1,15 @@
 import { t } from '../i18n/index.js';
-import { contrastTextForHex, escapeHtml, pickCorridorTitle, pickTranslatedRecord, renderExpandMapButton } from './helpers.js';
+import {
+  cleanLegacyWpText,
+  contrastTextForHex,
+  escapeHtml,
+  formatCleanSummary,
+  pickCorridorTitle,
+  pickTranslatedRecord,
+  renderAlertChangesHtml,
+  renderExpandMapButton,
+  renderMapCompareToolbar,
+} from './helpers.js';
 import { renderExternalArrowSvg } from './illustrations.js';
 import { JUDU_SCHEMA_URL } from './planner.js';
 import { generateQrSvg } from './qr.js';
@@ -83,6 +93,7 @@ export function renderRouteDetailPage({
   directions = [],
   legacyCharts = [],
   announcements = [],
+  changeComparison = null,
 }) {
   if (!route) {
     return `<div class="container"><div class="card empty-state"><h1>${escapeHtml(t(lang, 'routes.routeNotFound'))}</h1><a class="btn btn--primary" href="/${escapeHtml(lang)}/routes">${escapeHtml(t(lang, 'common.back'))}</a></div></div>`;
@@ -90,6 +101,7 @@ export function renderRouteDetailPage({
 
   const bg = /^[0-9a-fA-F]{6}$/.test(String(route.route_color || '')) ? `#${route.route_color}` : '#0E4D44';
   const fg = contrastTextForHex(bg);
+  const hasCompareDiff = Boolean(changeComparison?.hasBeforeAfterDiff);
 
   const annHtml =
     announcements.length > 0
@@ -99,10 +111,32 @@ export function renderRouteDetailPage({
             ${announcements
               .map((a) => {
                 const tr = pickTranslatedRecord(a, lang);
+                const cleanTitle = a.title || cleanLegacyWpText(tr.title || a.title_lt);
+                const cleanSummary = a.summary || formatCleanSummary(cleanLegacyWpText(tr.summary || a.summary_lt), cleanTitle, 240);
+                const sourceUrl = a.sourceUrl || (/^https?:\/\//i.test(String(a.source_url || '')) ? String(a.source_url).trim() : '');
+                const cardHasDiff = Boolean(a.hasBeforeAfterDiff || hasCompareDiff);
+                const diffHtml = renderAlertChangesHtml(lang, a.changes || [], { limit: 4 });
                 return `<article class="card alert-card alert-card--${escapeHtml(a.severity || 'info')}">
-                  <span class="badge">${escapeHtml(t(lang, `alerts.severities.${a.severity || 'info'}`))}</span>
-                  <h3>${escapeHtml(tr.title)}</h3>
-                  <p>${escapeHtml(tr.summary)}</p>
+                  <div class="alert-card__meta">
+                    <span class="badge badge--${escapeHtml(a.severity || 'info')}">${escapeHtml(t(lang, `alerts.severities.${a.severity || 'info'}`))}</span>
+                    ${
+                      a.effective_from
+                        ? `<span class="badge badge--effective tabular-nums">${escapeHtml(t(lang, 'alerts.effectiveFrom'))}: ${escapeHtml(a.effective_from)}</span>`
+                        : ''
+                    }
+                  </div>
+                  <h3>${escapeHtml(cleanTitle)}</h3>
+                  <p>${escapeHtml(cleanSummary)}</p>
+                  ${diffHtml}
+                  <div class="alert-card__actions">
+                    <button type="button" class="btn btn--secondary btn--sm js-route-compare-map" data-compare="${cardHasDiff ? '1' : '0'}">${escapeHtml(cardHasDiff ? t(lang, 'alerts.compareBeforeAfterMap') : t(lang, 'alerts.openRouteMap'))}</button>
+                    <a class="btn btn--ghost btn--sm" href="/${escapeHtml(lang)}/alerts#alert-${escapeHtml(a.slug)}">${escapeHtml(t(lang, 'alerts.fullNoticeLink'))}</a>
+                    ${
+                      sourceUrl
+                        ? `<a class="alert-source-link" href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, 'alerts.originalSourceLink'))} <span aria-hidden="true">↗</span></a>`
+                        : ''
+                    }
+                  </div>
                 </article>`;
               })
               .join('')}
@@ -169,6 +203,7 @@ export function renderRouteDetailPage({
       </button>
     </header>
 
+    <div id="route-map"></div>
     <section id="planner-map-shell" class="card map-shell" hidden>
       <div class="map-shell__bar">
         <strong>${escapeHtml(t(lang, 'planner.mapAttributionNote'))}</strong>
@@ -177,6 +212,7 @@ export function renderRouteDetailPage({
           <button type="button" id="hide-map-btn" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.mapToggleHide'))}</button>
         </div>
       </div>
+      ${renderMapCompareToolbar(lang, { hasDiff: hasCompareDiff, pendingStopNames: changeComparison?.pendingStopNames || [] })}
       <div id="planner-map" class="map-canvas" role="region" aria-label="Route map"></div>
     </section>
 

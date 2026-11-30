@@ -775,10 +775,23 @@
     } else {
       mapInstance.addSource(sourceId, { type: 'geojson', data: featureCollection });
       mapInstance.addLayer({
+        id: 'vrap-route-before-layer',
+        type: 'line',
+        source: sourceId,
+        filter: ['==', ['get', 'kind'], 'before'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['coalesce', ['get', 'color'], '#B41F24'],
+          'line-width': 4,
+          'line-dasharray': [3, 2],
+          'line-opacity': 0.9,
+        },
+      });
+      mapInstance.addLayer({
         id: 'vrap-route-casing',
         type: 'line',
         source: sourceId,
-        filter: ['!=', ['get', 'kind'], 'walk'],
+        filter: ['all', ['!=', ['get', 'kind'], 'walk'], ['!=', ['get', 'kind'], 'before']],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': '#FFFFFF',
@@ -790,7 +803,7 @@
         id: 'vrap-route-lines-layer',
         type: 'line',
         source: sourceId,
-        filter: ['!=', ['get', 'kind'], 'walk'],
+        filter: ['all', ['!=', ['get', 'kind'], 'walk'], ['!=', ['get', 'kind'], 'before']],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': ['coalesce', ['get', 'color'], '#0E4D44'],
@@ -1261,8 +1274,167 @@
     });
   }
 
+  let activeComparisonSpec = pageData.page === 'route' ? pageData.changeComparison || null : null;
+  let activeComparisonMode = 'both';
+
+  function syncComparisonToolbarUI(spec, mode) {
+    const titleEl = document.getElementById('alert-map-title');
+    if (titleEl && spec?.title) {
+      titleEl.textContent = spec.title;
+    }
+    const routeLink = document.getElementById('alert-map-route-link');
+    if (routeLink) {
+      if (spec?.primaryRouteUrl) {
+        routeLink.href = spec.primaryRouteUrl;
+        routeLink.textContent = spec.primaryRouteShort
+          ? tr('openRouteTimetable', 'Route {route} timetable', { route: spec.primaryRouteShort })
+          : tr('openRouteMap', 'Route map');
+        routeLink.hidden = false;
+      } else {
+        routeLink.hidden = true;
+      }
+    }
+    const compareBar = document.getElementById('map-compare-bar');
+    const compareLegend = document.getElementById('map-compare-legend');
+    const showDiff = Boolean(spec?.hasBeforeAfterDiff);
+    if (compareBar) compareBar.hidden = !showDiff;
+    if (compareLegend) compareLegend.hidden = !showDiff;
+    document.querySelectorAll('[data-map-compare-mode]').forEach((btn) => {
+      const active = btn.dataset.mapCompareMode === mode;
+      btn.classList.toggle('is-active', active);
+      btn.classList.toggle('btn--primary', active);
+      btn.classList.toggle('btn--secondary', !active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    const pendingEl = document.getElementById('map-pending-note');
+    if (pendingEl) {
+      const pending = Array.isArray(spec?.pendingStopNames) ? spec.pendingStopNames : [];
+      if (pending.length > 0) {
+        pendingEl.textContent = tr(
+          'pendingGtfsStopNote',
+          'Newly announced stop ({stops}) — coordinates are not yet published in GTFS.',
+          { stops: pending.join(', ') },
+        );
+        pendingEl.hidden = false;
+      } else {
+        pendingEl.hidden = true;
+      }
+    }
+  }
+
+  async function renderComparisonMap(spec, mode = 'both') {
+    if (!spec) return;
+    activeComparisonSpec = spec;
+    activeComparisonMode = mode;
+    syncComparisonToolbarUI(spec, mode);
+
+    const features = [];
+    if (mode === 'both' || mode === 'before') {
+      (spec.beforeFeatures || []).forEach((f) => {
+        features.push({
+          ...f,
+          properties: { ...(f.properties || {}), kind: 'before', color: '#B41F24' },
+        });
+      });
+    }
+    if (mode === 'both' || mode === 'after') {
+      (spec.afterFeatures || []).forEach((f) => {
+        features.push({
+          ...f,
+          properties: { ...(f.properties || {}), kind: 'after', color: '#0E4D44' },
+        });
+      });
+    }
+
+    const baseStops = Array.isArray(spec.stops) ? spec.stops : [];
+    const stopPoints = baseStops
+      .filter((s) => Number.isFinite(Number(s.lon ?? s.stop_lon)) && Number.isFinite(Number(s.lat ?? s.stop_lat)))
+      .map((s) => ({
+        type: 'Feature',
+        properties: {
+          stopName: s.stopName || s.stop_name || '',
+          departureHm: '',
+          color: mode === 'before' ? '#B41F24' : '#0E4D44',
+          routeLabel: spec.primaryRouteShort || spec.routeShortName || '',
+        },
+        geometry: { type: 'Point', coordinates: [Number(s.lon ?? s.stop_lon), Number(s.lat ?? s.stop_lat)] },
+      }));
+
+    const markers = [];
+    (spec.changedStops || []).forEach((cs) => {
+      if (cs.kind === 'added' && mode === 'before') return;
+      if (cs.kind === 'removed' && mode === 'after') return;
+      const useOld = cs.kind === 'relocated' && mode === 'before' && Number.isFinite(Number(cs.oldLat));
+      const lat = Number(useOld ? cs.oldLat : cs.lat);
+      const lon = Number(useOld ? cs.oldLon : cs.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      const tag = cs.kind === 'added' ? '+' : cs.kind === 'removed' ? '−' : '⇄';
+      const variant = cs.kind === 'added' ? 'start' : cs.kind === 'removed' ? 'end' : 'transfer';
+      const badgeLabel =
+        cs.kind === 'added'
+          ? tr('stopAddedBadge', 'Added stop')
+          : cs.kind === 'removed'
+            ? tr('stopRemovedBadge', 'Removed stop')
+            : tr('stopRelocatedBadge', 'Relocated');
+      const stopPopup = buildStopPopupDom({
+        stop_id: cs.stopId,
+        stop_name: cs.stopName,
+        stop_lat: lat,
+        stop_lon: lon,
+        directionSummary: `${badgeLabel}${cs.routeShortName ? ` · #${cs.routeShortName}` : ''}`,
+      });
+      markers.push({
+        lat,
+        lon,
+        stopId: cs.stopId,
+        role: cs.kind === 'removed' ? 'alight' : cs.kind === 'added' ? 'board' : 'transfer',
+        label: cs.stopName,
+        htmlElement: buildLabeledPinElement(tag, cs.stopName, variant),
+        popupDom: stopPopup,
+      });
+    });
+
+    if (markers.length === 0 && baseStops.length > 0 && !spec.hasBeforeAfterDiff) {
+      const first = baseStops[0];
+      const last = baseStops[baseStops.length - 1];
+      markers.push({
+        lat: first.lat ?? first.stop_lat,
+        lon: first.lon ?? first.stop_lon,
+        stopId: first.stopId || first.stop_id,
+        role: 'board',
+        label: first.stopName || first.stop_name,
+        htmlElement: buildLabeledPinElement('A', first.stopName || first.stop_name, 'start'),
+        popupDom: buildStopPopupDom(first),
+      });
+      if (last && last !== first) {
+        markers.push({
+          lat: last.lat ?? last.stop_lat,
+          lon: last.lon ?? last.stop_lon,
+          stopId: last.stopId || last.stop_id,
+          role: 'alight',
+          label: last.stopName || last.stop_name,
+          htmlElement: buildLabeledPinElement('B', last.stopName || last.stop_name, 'end'),
+          popupDom: buildStopPopupDom(last),
+        });
+      }
+    }
+
+    return ensureMapAndRender(
+      { type: 'FeatureCollection', features },
+      markers,
+      {
+        stopPoints: { type: 'FeatureCollection', features: stopPoints },
+        padding: 48,
+        maxZoom: 14,
+      },
+    );
+  }
+
   async function openContextMap(showAllNearby = false) {
     if (pageData.page === 'route') {
+      if (pageData.changeComparison?.hasBeforeAfterDiff) {
+        return renderComparisonMap(pageData.changeComparison, 'both');
+      }
       const fc = pageData.shapesGeoJson || { type: 'FeatureCollection', features: [] };
       const rawStops = Array.isArray(pageData.stops) ? pageData.stops : [];
       const stopFeatures = rawStops
@@ -1383,6 +1555,15 @@
 
   if ((pageData.page === 'stop' || pageData.page === 'contacts') && mapShell) {
     openContextMap(false);
+  } else if (pageData.page === 'route' && mapShell) {
+    const routeParams = new URLSearchParams(window.location.search);
+    if (routeParams.get('map') === '1' || window.location.hash === '#route-map') {
+      if (routeParams.get('compare') === '1' && pageData.changeComparison?.hasBeforeAfterDiff) {
+        renderComparisonMap(pageData.changeComparison, 'both');
+      } else {
+        openContextMap(false);
+      }
+    }
   } else if (
     pageData.page === 'planner' &&
     ((Array.isArray(pageData.itineraries) && pageData.itineraries.length > 0) ||
@@ -1477,6 +1658,40 @@
         stopName: focusBtn.dataset.stopName || '',
         itineraryIndex: Number.isFinite(idxParsed) ? idxParsed : undefined,
       });
+      return;
+    }
+    const compareModeBtn = ev.target.closest('[data-map-compare-mode]');
+    if (compareModeBtn) {
+      const nextMode = compareModeBtn.dataset.mapCompareMode || 'both';
+      if (activeComparisonSpec) {
+        renderComparisonMap(activeComparisonSpec, nextMode);
+      }
+      return;
+    }
+    const alertMapBtn = ev.target.closest('.js-open-alert-map');
+    if (alertMapBtn) {
+      const slug = alertMapBtn.dataset.alertSlug || '';
+      const spec = pageData.alertMaps?.[slug];
+      if (spec) {
+        renderComparisonMap(spec, spec.hasBeforeAfterDiff ? 'both' : 'after');
+        mapShell?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      return;
+    }
+    const routeCompareBtn = ev.target.closest('.js-route-compare-map');
+    if (routeCompareBtn) {
+      const spec = pageData.changeComparison || {
+        title: pageData.route?.route_long_name || '',
+        hasBeforeAfterDiff: false,
+        beforeFeatures: [],
+        afterFeatures: pageData.shapesGeoJson?.features || [],
+        stops: pageData.stops || [],
+        changedStops: [],
+        pendingStopNames: [],
+      };
+      const wantCompare = routeCompareBtn.dataset.compare === '1' && Boolean(spec.hasBeforeAfterDiff);
+      renderComparisonMap(spec, wantCompare ? 'both' : 'after');
+      mapShell?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       return;
     }
     const btn = ev.target.closest('.js-show-itinerary-map');

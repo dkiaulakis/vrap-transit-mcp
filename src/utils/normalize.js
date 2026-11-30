@@ -191,3 +191,105 @@ export function getVilniusNow(dateObj = new Date()) {
   const weekdayShort = weekdayFmt.format(dateObj).toLowerCase();
   return { dateStr, timeHm, seconds, weekdayShort };
 }
+
+const LT_GENITIVE_MONTHS = {
+  sausio: '01',
+  vasario: '02',
+  kovo: '03',
+  balandzio: '04',
+  geguzes: '05',
+  birzelio: '06',
+  liepos: '07',
+  rugpjucio: '08',
+  rugsejo: '09',
+  spalio: '10',
+  lapkricio: '11',
+  gruodzio: '12'
+};
+
+/** Parse effective YYYY-MM-DD date from Lithuanian transit announcement phrases ("nuo YYYY m. gruodžio 1 d."). */
+export function parseLithuanianEffectiveDate(text, fallbackYear = null) {
+  const raw = String(text || '');
+  if (!raw) return null;
+  const normalized = raw
+    .toLowerCase()
+    .replace(/ą/g, 'a')
+    .replace(/č/g, 'c')
+    .replace(/ę/g, 'e')
+    .replace(/ė/g, 'e')
+    .replace(/į/g, 'i')
+    .replace(/š/g, 's')
+    .replace(/ų/g, 'u')
+    .replace(/ū/g, 'u')
+    .replace(/ž/g, 'z');
+
+  const isoMatch = normalized.match(/\bnuo\s+(20\d{2})[-.\s/]+(\d{1,2})[-.\s/]+(\d{1,2})\b/);
+  if (isoMatch) {
+    const mm = Number.parseInt(isoMatch[2], 10);
+    const dd = Number.parseInt(isoMatch[3], 10);
+    if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+      return `${isoMatch[1]}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+    }
+  }
+
+  const fullLtMatch = normalized.match(/\bnuo\s+(20\d{2})\s*m\.?\s+([a-z]+)\s+(\d{1,2})\s*d\.?/);
+  if (fullLtMatch) {
+    const month = LT_GENITIVE_MONTHS[fullLtMatch[2]];
+    const dd = Number.parseInt(fullLtMatch[3], 10);
+    if (month && dd >= 1 && dd <= 31) {
+      return `${fullLtMatch[1]}-${month}-${String(dd).padStart(2, '0')}`;
+    }
+  }
+
+  const yr = String(fallbackYear || '').match(/^(20\d{2})/)?.[1];
+  if (yr) {
+    const shortLtMatch = normalized.match(/\bnuo\s+([a-z]+)\s+(\d{1,2})\s*d\.?/);
+    if (shortLtMatch) {
+      const month = LT_GENITIVE_MONTHS[shortLtMatch[1]];
+      const dd = Number.parseInt(shortLtMatch[2], 10);
+      if (month && dd >= 1 && dd <= 31) {
+        return `${yr}-${month}-${String(dd).padStart(2, '0')}`;
+      }
+    }
+  }
+
+  return null;
+}
+
+/** Parse serialized GTFS shape coordinate array/object list into [lon, lat] tuples. */
+export function parseShapeCoords(pointsJson) {
+  try {
+    const raw = JSON.parse(pointsJson);
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .map((pt) => {
+        if (Array.isArray(pt) && pt.length >= 2) {
+          const a = Number(pt[0]);
+          const b = Number(pt[1]);
+          if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+          return Math.abs(a) > 40 && Math.abs(b) < 40 ? [b, a] : [a, b];
+        }
+        if (pt && typeof pt === 'object') {
+          const lat = Number(pt.lat ?? pt.shape_pt_lat);
+          const lon = Number(pt.lon ?? pt.shape_pt_lon);
+          if (Number.isFinite(lat) && Number.isFinite(lon)) return [lon, lat];
+        }
+        return null;
+      })
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** Uniformly downsample coordinate sequences to preserve endpoints within maxPoints. */
+export function downsampleCoords(coords, maxPoints = 120) {
+  if (!Array.isArray(coords) || coords.length <= maxPoints) return coords || [];
+  const out = [coords[0]];
+  const step = (coords.length - 1) / (maxPoints - 1);
+  for (let i = 1; i < maxPoints - 1; i += 1) {
+    out.push(coords[Math.round(i * step)]);
+  }
+  out.push(coords[coords.length - 1]);
+  return out;
+}

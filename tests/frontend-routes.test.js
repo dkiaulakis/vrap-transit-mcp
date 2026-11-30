@@ -1557,3 +1557,147 @@ test('Language switcher displays universal globe SVG, ISO code + endonym aria-la
   assert.ok(esHtml.includes('<span class="lang-switcher__code">ES</span>'));
   assert.ok(esHtml.includes('Español, ES'));
 });
+
+test('Enriched alerts & routes expose direct timetable links, Before/After maps, effective dates, and source citations', async (t) => {
+  const db = createSeededDb();
+
+  db.prepare(
+    `INSERT INTO routes (route_id, agency_id, route_short_name, route_long_name, route_type, route_color, route_text_color, corridor_slug, norm_name)
+     VALUES (?, '53', ?, ?, 3, '00137F', 'FFFFFF', 'nemencines-kryptis', ?)`,
+  ).run('53_3806', '174', 'Vilnius (Antakalnio ž.) – Bezdonys (senoji)', '174 old');
+  db.prepare(
+    `INSERT INTO routes (route_id, agency_id, route_short_name, route_long_name, route_type, route_color, route_text_color, corridor_slug, norm_name)
+     VALUES (?, '53', ?, ?, 3, '00137F', 'FFFFFF', 'nemencines-kryptis', ?)`,
+  ).run('53_24374', '174-2', 'Vilnius (Antakalnis) - Balžio g. - Bezdonys', '174-2 canonical');
+  db.prepare(
+    `INSERT INTO routes (route_id, agency_id, route_short_name, route_long_name, route_type, route_color, route_text_color, corridor_slug, norm_name)
+     VALUES (?, '53', ?, ?, 3, '00137F', 'FFFFFF', 'nemencines-kryptis', ?)`,
+  ).run('53_24345', '232-2', 'Vilnius - Skurbutėnai', '232-2 canonical');
+  db.prepare(
+    `INSERT INTO routes (route_id, agency_id, route_short_name, route_long_name, route_type, route_color, route_text_color, corridor_slug, norm_name)
+     VALUES (?, '53', ?, ?, 3, '00137F', 'FFFFFF', 'nemencines-kryptis', ?)`,
+  ).run('53_24361', '137', 'Vilnius (Pramogų arena) - Barskūnai', '137 canonical');
+
+  const insStop = db.prepare(
+    `INSERT INTO stops (stop_id, stop_name, norm_name, stop_lat, stop_lon, wheelchair_boarding) VALUES (?, ?, ?, ?, ?, 0)`,
+  );
+  insStop.run('ST_ANT_174', 'Antakalnio žiedas', 'antakalnio ziedas', 54.7161, 25.3177);
+  insStop.run('ST_BAJ_174', 'Bajorai', 'bajorai', 54.7975, 25.4561);
+  insStop.run('ST_VAID_232', 'Vaidotai', 'vaidotai', 54.5987, 25.1763);
+  insStop.run('ST_PAG_232', 'Pirmieji Pagiriai', 'pirmieji pagiriai', 54.5812, 25.2051);
+  insStop.run('ST_PRAM_137', 'Pramogų arena', 'pramogu arena', 54.7141, 25.2762);
+
+  const insCal = db.prepare(
+    `INSERT INTO calendar (service_id, monday, tuesday, wednesday, thursday, friday, saturday, sunday, start_date, end_date)
+     VALUES (?, 1, 1, 1, 1, 1, 1, 1, ?, ?)`,
+  );
+  insCal.run('CAL_174_OLD', '20150701', '20300630');
+  insCal.run('CAL_174_NEW', '20260901', '20271231');
+  insCal.run('CAL_232_OLD', '20260301', '20271109');
+  insCal.run('CAL_232_NEW', '20261110', '20271231');
+
+  const insShape = db.prepare(`INSERT INTO shapes (shape_id, points_json) VALUES (?, ?)`);
+  insShape.run('SHP_174_N', JSON.stringify([[25.3177, 54.7161], [25.4561, 54.7975], [25.5123, 54.8012]]));
+  insShape.run('SHP_232_O', JSON.stringify([[25.2827, 54.6708], [25.1763, 54.5987], [25.1951, 54.5212]]));
+  insShape.run('SHP_232_N', JSON.stringify([[25.2827, 54.6708], [25.2051, 54.5812], [25.1951, 54.5212]]));
+
+  const insTrip = db.prepare(
+    `INSERT INTO trips (trip_id, route_id, service_id, trip_headsign, direction_id, shape_id) VALUES (?, ?, ?, ?, 0, ?)`,
+  );
+  insTrip.run('T_174_O', '53_3806', 'CAL_174_OLD', 'Bezdonys', 'SHP_174_N');
+  insTrip.run('T_174_N', '53_24374', 'CAL_174_NEW', 'Bezdonys', 'SHP_174_N');
+  insTrip.run('T_232_O', '53_24345', 'CAL_232_OLD', 'Skurbutėnai', 'SHP_232_O');
+  insTrip.run('T_232_N', '53_24345', 'CAL_232_NEW', 'Skurbutėnai', 'SHP_232_N');
+  insTrip.run('T_137_N', '53_24361', 'CAL_174_NEW', 'Barskūnai', 'SHP_174_N');
+
+  const insSt = db.prepare(
+    `INSERT INTO stop_times (trip_id, arrival_sec, departure_sec, stop_id, stop_sequence) VALUES (?, ?, ?, ?, ?)`,
+  );
+  insSt.run('T_174_O', 3600, 3600, 'ST_ANT_174', 1);
+  insSt.run('T_174_O', 4800, 4800, 'ST_BEZDONYS', 2);
+  insSt.run('T_174_N', 3600, 3600, 'ST_ANT_174', 1);
+  insSt.run('T_174_N', 4200, 4200, 'ST_BAJ_174', 2);
+  insSt.run('T_174_N', 4800, 4800, 'ST_BEZDONYS', 3);
+
+  insSt.run('T_232_O', 3600, 3600, 'ST_VILNIUS', 1);
+  insSt.run('T_232_O', 4200, 4200, 'ST_VAID_232', 2);
+  insSt.run('T_232_N', 3600, 3600, 'ST_VILNIUS', 1);
+  insSt.run('T_232_N', 4200, 4200, 'ST_PAG_232', 2);
+  insSt.run('T_137_N', 3600, 3600, 'ST_PRAM_137', 1);
+
+  const insAnn = db.prepare(`
+    INSERT INTO announcements (
+      wp_post_id, slug, published_at, updated_at, title_lt, summary_lt, body_html_lt,
+      severity, affected_routes_json, affected_corridor, is_active, effective_from,
+      effective_until, source_url, translations_json, created_by
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'schedule_change', ?, 'nemencines-kryptis', 1, ?, NULL, ?, '{}', 'test')
+  `);
+  insAnn.run(
+    13186,
+    'keiciasi-174-marsruto-tvarkarastis',
+    '2026-11-20T14:44:18Z',
+    '2026-11-20T14:44:20Z',
+    'KEIČIASI 174 MARŠRUTO TVARKARAŠTIS',
+    'Informuojame, kad nuo 2026 m. gruodžio 1 d. keičiasi 174 maršruto tvarkaraštis.',
+    '<p>Informuojame, kad <strong>nuo 2026 m. gruodžio 1 d.</strong> keičiasi 174 maršruto tvarkaraštis.</p><p><strong>Maršrute atsiranda nauja stotelė „Pušų“.</strong></p>',
+    JSON.stringify(['174']),
+    '2026-11-20',
+    'https://www.vrap.lt/keiciasi-174-marsruto-tvarkarastis/',
+  );
+  insAnn.run(
+    13160,
+    'vaidotai-232-pakeitimai',
+    '2026-10-22T13:54:56Z',
+    '2026-10-22T13:54:58Z',
+    'Nuo 2026 m. lapkričio 1 d. keičiasi 232 maršrutas',
+    'Nuo nurodytos datos autobusai į Vaidotus nebeužsuks.',
+    '<p>Nuo 2026 m. lapkričio 1 d. į Vaidotus nebeužsuks.</p>',
+    JSON.stringify(['232']),
+    '2026-11-01',
+    'https://www.vrap.lt/vaidotai-232/',
+  );
+  insAnn.run(
+    13157,
+    '137-laiko-pakeitimai',
+    '2026-10-16T04:43:59Z',
+    '2026-10-16T04:44:01Z',
+    'INFORMACIJA KELEIVIAMS DĖL 137 MARŠRUTO TVARKARAŠČIO PAKEITIMŲ',
+    'Keičiami 137 maršruto išvykimo laikai.',
+    '<p>Iš Pramogų arenos stotelės vietoje 15.00 val. autobusas išvyks 15.05 val.</p>',
+    JSON.stringify(['137']),
+    '2026-10-16',
+    'https://www.vrap.lt/137-pakeitimai/',
+  );
+
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  const alertsHtml = await (await fetch(`${srv.baseUrl}/lt/alerts`)).text();
+  assert.ok(alertsHtml.includes('2026-12-01'), 'Expected parsed Lithuanian effective date 2026-12-01');
+  assert.ok(alertsHtml.includes('/lt/route/53_24374'), 'Expected direct link to canonical 53_24374 route');
+  assert.ok(alertsHtml.includes('174 maršrutas ir tvarkaraštis'), 'Expected passenger-friendly 174 timetable CTA');
+  assert.ok(alertsHtml.includes('alert-diff-list'), 'Expected scannable Before/After diff list');
+  assert.ok(alertsHtml.includes('Pušų'), 'Expected new Pušų stop on 174 diff');
+  assert.ok(alertsHtml.includes('Vaidotai'), 'Expected removed Vaidotai stop on 232 diff');
+  assert.ok(alertsHtml.includes('15:00') && alertsHtml.includes('15:05'), 'Expected time shift on 137 diff');
+  assert.ok(alertsHtml.includes('js-open-alert-map'), 'Expected interactive alert map triggers');
+  assert.ok(alertsHtml.includes('Žemėlapis: prieš ir po'), 'Expected Before/After map CTA');
+  assert.ok(alertsHtml.includes('Originalus pranešimas (vrap.lt)'), 'Expected secondary vrap.lt citation link');
+  assert.ok(alertsHtml.includes('alert-portal-bridge'), 'Expected portal bridge links inside expanded notice');
+  assert.ok(alertsHtml.includes('"page":"alerts"') && alertsHtml.includes('"alertMaps"'), 'Expected alerts pageData payload');
+
+  const route174Html = await (await fetch(`${srv.baseUrl}/lt/route/174`)).text();
+  assert.ok(route174Html.includes('53_24374'), 'Expected /lt/route/174 to resolve canonical 2026 variant 53_24374');
+  assert.ok(route174Html.includes('Bajorai'), 'Expected active 174-2 stops');
+  assert.ok(route174Html.includes('js-route-compare-map'), 'Expected route comparison map trigger');
+  assert.ok(route174Html.includes('/lt/alerts#alert-keiciasi-174-marsruto-tvarkarastis'), 'Expected link back to full alert');
+
+  const route232Html = await (await fetch(`${srv.baseUrl}/lt/route/232`)).text();
+  assert.ok(route232Html.includes('"hasBeforeAfterDiff":true'), 'Expected Before/After diff flag in route 232 pageData');
+});

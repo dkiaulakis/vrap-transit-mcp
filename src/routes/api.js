@@ -4,8 +4,9 @@ import { getEmergencyStatus } from '../services/emergencyService.js';
 import { searchPlaces, searchPlacesWithExternal, liveRcFallback } from '../services/addressService.js';
 import { planJourneyWithFallback, activeServiceIdsForDate, addDaysIso } from '../services/plannerEngine.js';
 import { matchRouteAnnouncements } from '../services/announcementMatcher.js';
+import { computeRouteBeforeAfterMap, resolveCanonicalRoute } from '../services/announcementEnricher.js';
 import { createLostFoundTicket, getLostFoundTicket } from '../services/lostFoundService.js';
-import { formatSecToHm, getVilniusNow, haversineKm, naturalRouteSort, normalizeText } from '../utils/normalize.js';
+import { formatSecToHm, getVilniusNow, haversineKm, naturalRouteSort, normalizeText, parseShapeCoords } from '../utils/normalize.js';
 import { generateQrSvg } from '../views/qr.js';
 
 function createRateLimiter({ windowMs, max }) {
@@ -122,42 +123,12 @@ const PlanInputSchema = z.object({
   limit: z.coerce.number().int().min(1).max(20).default(5),
 });
 
-function parseShapeCoords(pointsJson) {
-  try {
-    const raw = JSON.parse(pointsJson);
-    if (!Array.isArray(raw)) return [];
-    return raw
-      .map((pt) => {
-        if (Array.isArray(pt) && pt.length >= 2) {
-          const a = Number(pt[0]);
-          const b = Number(pt[1]);
-          if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
-          return Math.abs(a) > 40 && Math.abs(b) < 40 ? [b, a] : [a, b];
-        }
-        if (pt && typeof pt === 'object') {
-          const lat = Number(pt.lat ?? pt.shape_pt_lat);
-          const lon = Number(pt.lon ?? pt.shape_pt_lon);
-          if (Number.isFinite(lat) && Number.isFinite(lon)) return [lon, lat];
-        }
-        return null;
-      })
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
 export function getRouteDetailData(db, routeIdOrShort) {
   const key = String(routeIdOrShort || '').trim();
   if (!key) return null;
 
-  let route = db
-    .prepare(
-      `SELECT route_id, agency_id, route_short_name, route_long_name, route_type,
-              route_color, route_text_color, corridor_slug, norm_name
-       FROM routes WHERE route_id = ?`,
-    )
-    .get(key);
+  const resolved = resolveCanonicalRoute(db, key);
+  let route = resolved?.primary || null;
 
   if (!route) {
     route = db
@@ -180,21 +151,28 @@ export function getRouteDetailData(db, routeIdOrShort) {
 
   const repTrips = db
     .prepare(
-      `SELECT t.trip_id, t.direction_id, t.trip_headsign, t.shape_id, COUNT(st.stop_sequence) AS stop_cnt
+      `SELECT t.trip_id, t.direction_id, t.trip_headsign, t.shape_id,
+              COALESCE(c.start_date, '') AS start_date,
+              COUNT(st.stop_sequence) AS stop_cnt
        FROM trips t
+       LEFT JOIN calendar c ON c.service_id = t.service_id
        JOIN stop_times st ON st.trip_id = t.trip_id
        WHERE t.route_id = ?
        GROUP BY t.trip_id
-       ORDER BY t.direction_id ASC, stop_cnt DESC`,
+       ORDER BY start_date DESC, t.direction_id ASC, stop_cnt DESC`,
     )
     .all(route.route_id);
 
+  const latestStart = repTrips.reduce((mx, row) => (row.start_date > mx ? row.start_date : mx), '');
   const byDir = new Map();
   const shapeIds = new Set();
   for (const tRow of repTrips) {
-    if (tRow.shape_id) shapeIds.add(tRow.shape_id);
+    if (tRow.shape_id && (!latestStart || !tRow.start_date || tRow.start_date === latestStart)) {
+      shapeIds.add(tRow.shape_id);
+    }
     const dir = Number(tRow.direction_id ?? 0);
     if (!byDir.has(dir)) {
+      if (tRow.shape_id) shapeIds.add(tRow.shape_id);
       const stops = db
         .prepare(
           `SELECT s.stop_id, s.stop_name, s.norm_name, s.stop_lat, s.stop_lon, s.wheelchair_boarding,
@@ -250,7 +228,7 @@ export function getRouteDetailData(db, routeIdOrShort) {
         route,
         db
           .prepare(
-            `SELECT id, slug, published_at, updated_at, title_lt, summary_lt, body_html_lt,
+            `SELECT id, wp_post_id, slug, published_at, updated_at, title_lt, summary_lt, body_html_lt,
                     severity, affected_routes_json, affected_corridor, is_active, effective_from,
                     effective_until, source_url, translations_json
              FROM announcements
@@ -260,6 +238,10 @@ export function getRouteDetailData(db, routeIdOrShort) {
           .all(),
       );
 
+  const changeComparison = isCityRoute
+    ? null
+    : computeRouteBeforeAfterMap(db, route.route_id, { enforceDateRelevance: false });
+
   return {
     route,
     corridor,
@@ -267,6 +249,7 @@ export function getRouteDetailData(db, routeIdOrShort) {
     shapesGeoJson: { type: 'FeatureCollection', features: shapes },
     legacyCharts,
     announcements: activeAnns,
+    changeComparison,
   };
 }
 

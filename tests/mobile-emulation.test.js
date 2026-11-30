@@ -656,3 +656,128 @@ test('Responsive header: globe language selector renders crisply across 360px, 3
     await ctx.close();
   }
 });
+
+test('Alerts mobile 375x812 (100% & 150% scale) & desktop 1280x800: direct links and Before/After map toggle cleanly', {
+  skip: playwright ? false : 'playwright not installed',
+  timeout: 120000,
+}, async (t) => {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  initSchema(db);
+
+  db.prepare(
+    `INSERT INTO routes (route_id, agency_id, route_short_name, route_long_name, route_type, route_color, route_text_color, corridor_slug, norm_name)
+     VALUES ('53_24345', '53', '232-2', 'Vilnius - Skurbutėnai', 3, '0E4D44', 'FFFFFF', 'rudnininku-kryptis', '232-2')`,
+  ).run();
+  db.prepare(
+    `INSERT INTO stops (stop_id, stop_name, norm_name, stop_lat, stop_lon, wheelchair_boarding) VALUES
+     ('S_V', 'Vilniaus AS', 'vilniaus as', 54.6708, 25.2827, 0),
+     ('S_VAID', 'Vaidotai', 'vaidotai', 54.5987, 25.1763, 0),
+     ('S_PAG', 'Pirmieji Pagiriai', 'pirmieji pagiriai', 54.5812, 25.2051, 0),
+     ('S_SK', 'Skurbutėnai', 'skurbutenai', 54.5212, 25.1951, 0)`,
+  ).run();
+  db.prepare(
+    `INSERT INTO calendar (service_id, monday, tuesday, wednesday, thursday, friday, saturday, sunday, start_date, end_date) VALUES
+     ('C_OLD', 1, 1, 1, 1, 1, 1, 1, '20260301', '20271109'),
+     ('C_NEW', 1, 1, 1, 1, 1, 1, 1, '20261110', '20271231')`,
+  ).run();
+  db.prepare(
+    `INSERT INTO shapes (shape_id, points_json) VALUES
+     ('SH_O', '${JSON.stringify([[25.2827, 54.6708], [25.1763, 54.5987], [25.1951, 54.5212]])}'),
+     ('SH_N', '${JSON.stringify([[25.2827, 54.6708], [25.2051, 54.5812], [25.1951, 54.5212]])}')`,
+  ).run();
+  db.prepare(
+    `INSERT INTO trips (trip_id, route_id, service_id, trip_headsign, direction_id, shape_id) VALUES
+     ('TR_O', '53_24345', 'C_OLD', 'Skurbutėnai', 0, 'SH_O'),
+     ('TR_N', '53_24345', 'C_NEW', 'Skurbutėnai', 0, 'SH_N')`,
+  ).run();
+  db.prepare(
+    `INSERT INTO stop_times (trip_id, arrival_sec, departure_sec, stop_id, stop_sequence) VALUES
+     ('TR_O', 3600, 3600, 'S_V', 1), ('TR_O', 4200, 4200, 'S_VAID', 2), ('TR_O', 4800, 4800, 'S_SK', 3),
+     ('TR_N', 3600, 3600, 'S_V', 1), ('TR_N', 4200, 4200, 'S_PAG', 2), ('TR_N', 4800, 4800, 'S_SK', 3)`,
+  ).run();
+  db.prepare(`
+    INSERT INTO announcements (
+      wp_post_id, slug, published_at, updated_at, title_lt, summary_lt, body_html_lt,
+      severity, affected_routes_json, affected_corridor, is_active, effective_from,
+      effective_until, source_url, translations_json, created_by
+    ) VALUES (13160, 'vaidotai-232-test', '2026-10-22T12:00:00Z', '2026-10-22T12:00:00Z',
+      'Keičiasi 232 maršruto tvarkaraštis', 'Autobusai į Vaidotus nebeužsuks.',
+      '<p>Nuo 2026 m. lapkričio 1 d. į Vaidotus nebeužsuks.</p>', 'schedule_change', '["232"]',
+      'rudnininku-kryptis', 1, '2026-11-01', NULL, 'https://www.vrap.lt/vaidotai/', '{}', 'test')
+  `).run();
+
+  const app = createApp(db, { baseUrl: 'http://127.0.0.1' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  const browser = await playwright.chromium.launch();
+  t.after(async () => {
+    await browser.close();
+    srv.server.close();
+    db.close();
+  });
+
+  for (const vp of [
+    { name: 'mobile-375', width: 375, height: 812, isMobile: true },
+    { name: 'desktop-1280', width: 1280, height: 800, isMobile: false },
+  ]) {
+    const ctx = await browser.newContext({
+      viewport: { width: vp.width, height: vp.height },
+      deviceScaleFactor: vp.isMobile ? 2 : 1,
+      isMobile: vp.isMobile,
+      hasTouch: vp.isMobile,
+    });
+    const page = await ctx.newPage();
+    await page.goto(`${srv.baseUrl}/lt/alerts`, { waitUntil: 'networkidle' });
+
+    const initial = await page.evaluate(() => ({
+      docW: document.documentElement.scrollWidth,
+      vw: window.innerWidth,
+      mapHidden: document.getElementById('planner-map-shell')?.hidden,
+      hasDiffBtn: Boolean(document.querySelector('.js-open-alert-map[data-alert-slug="vaidotai-232-test"]')),
+    }));
+    assert.ok(initial.docW <= initial.vw, `${vp.name}: initial horizontal overflow (${initial.docW} > ${initial.vw})`);
+    assert.equal(initial.mapHidden, true);
+    assert.equal(initial.hasDiffBtn, true);
+
+    await page.click('.js-open-alert-map[data-alert-slug="vaidotai-232-test"]');
+    await page.waitForSelector('#planner-map-shell:not([hidden])');
+    await page.waitForSelector('#map-compare-bar:not([hidden])');
+
+    await page.click('[data-map-compare-mode="before"]');
+    const beforeState = await page.evaluate(() => ({
+      pressed: document.querySelector('[data-map-compare-mode="before"]')?.getAttribute('aria-pressed'),
+      legendHidden: document.getElementById('map-compare-legend')?.hidden,
+      docW: document.documentElement.scrollWidth,
+      vw: window.innerWidth,
+    }));
+    assert.equal(beforeState.pressed, 'true');
+    assert.equal(beforeState.legendHidden, false);
+    assert.ok(beforeState.docW <= beforeState.vw, `${vp.name}: overflow with comparison map open`);
+
+    await page.click('#expand-map-btn');
+    assert.equal(
+      await page.evaluate(() => document.getElementById('planner-map-shell')?.classList.contains('is-expanded')),
+      true,
+    );
+    await page.keyboard.press('Escape');
+    assert.equal(
+      await page.evaluate(() => document.getElementById('planner-map-shell')?.classList.contains('is-expanded')),
+      false,
+    );
+
+    if (vp.name === 'mobile-375') {
+      await page.click('#a11y-switcher > summary');
+      await page.click('#a11y-switcher [data-scale-choice="150"]');
+      await page.keyboard.press('Escape');
+      const scaled = await page.evaluate(() => ({
+        docW: document.documentElement.scrollWidth,
+        vw: window.innerWidth,
+      }));
+      assert.ok(scaled.docW <= scaled.vw, `150% alerts mobile overflow (${scaled.docW} > ${scaled.vw})`);
+    }
+
+    await ctx.close();
+  }
+});

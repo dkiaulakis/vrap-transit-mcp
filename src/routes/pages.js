@@ -15,6 +15,7 @@ import { renderLostFoundPage } from '../views/lostFound.js';
 import { renderAiAssistantPage } from '../views/aiAssistant.js';
 import { buildPublicAiSkillMarkdown } from '../services/aiSkillBuilder.js';
 import { escapeHtml, pickCorridorTitle, pickTranslatedRecord } from '../views/helpers.js';
+import { enrichAnnouncementsList } from '../services/announcementEnricher.js';
 import { getRouteDetailData, getStopDetailData, parseViaInput } from './api.js';
 
 const MCP_TOOLS = [
@@ -752,13 +753,15 @@ export function createPagesRouter(db, opts = {}) {
       url: `/${lang}/route/${encodeURIComponent(detail.route.route_id)}`,
     });
 
+    const enrichedAnnouncements = enrichAnnouncementsList(db, detail.announcements, lang);
     const bodyHtml = renderRouteDetailPage({
       lang,
       route: detail.route,
       corridor: detail.corridor,
       directions: detail.directions,
       legacyCharts: detail.legacyCharts,
-      announcements: detail.announcements,
+      announcements: enrichedAnnouncements,
+      changeComparison: detail.changeComparison,
     });
 
     const html = renderLayout({
@@ -776,7 +779,13 @@ export function createPagesRouter(db, opts = {}) {
         page: 'route',
         lang,
         routeId: detail.route.route_id,
+        route: {
+          route_id: detail.route.route_id,
+          route_short_name: detail.route.route_short_name,
+          route_long_name: detail.route.route_long_name,
+        },
         shapesGeoJson: detail.shapesGeoJson,
+        changeComparison: detail.changeComparison,
         stops: detail.directions?.[0]?.stops || [],
         i18n: {
           mapToggleShow: t(lang, 'planner.mapToggleShow'),
@@ -787,6 +796,13 @@ export function createPagesRouter(db, opts = {}) {
           mapEndLabel: t(lang, 'planner.mapEndLabel'),
           openGoogleMaps: t(lang, 'planner.openGoogleMaps'),
           openExternalMap: t(lang, 'routes.openExternalMap'),
+          stopAddedBadge: t(lang, 'alerts.stopAddedBadge'),
+          stopRemovedBadge: t(lang, 'alerts.stopRemovedBadge'),
+          stopRelocatedBadge: t(lang, 'alerts.stopRelocatedBadge'),
+          beforeLabel: t(lang, 'alerts.beforeLabel'),
+          afterLabel: t(lang, 'alerts.afterLabel'),
+          pendingGtfsStopNote: t(lang, 'alerts.pendingGtfsStopNote'),
+          openRouteTimetable: t(lang, 'alerts.openRouteTimetable'),
         },
       },
     });
@@ -915,10 +931,16 @@ export function createPagesRouter(db, opts = {}) {
       );
     }
 
+    const enrichedRows = enrichAnnouncementsList(db, rows, lang);
+    const alertMaps = {};
+    for (const ann of enrichedRows) {
+      if (ann.mapData) alertMaps[ann.slug] = ann.mapData;
+    }
+
     const activeCount = db.prepare('SELECT COUNT(*) AS c FROM announcements WHERE is_active = 1').get().c;
     const bodyHtml = renderAlertsPage({
       lang,
-      announcements: rows,
+      announcements: enrichedRows,
       activeCount,
       filters: { active: activeParam, severity: safeSeverity || 'all', q },
     });
@@ -937,6 +959,27 @@ export function createPagesRouter(db, opts = {}) {
         { name: t(lang, 'nav.alerts'), url: `/${lang}/alerts` },
       ],
       bodyHtml,
+      pageData: {
+        page: 'alerts',
+        lang,
+        alertMaps,
+        i18n: {
+          mapToggleShow: t(lang, 'planner.mapToggleShow'),
+          mapToggleHide: t(lang, 'planner.mapToggleHide'),
+          mapExpand: t(lang, 'planner.mapExpand'),
+          mapReduce: t(lang, 'planner.mapReduce'),
+          openGoogleMaps: t(lang, 'planner.openGoogleMaps'),
+          openExternalMap: t(lang, 'routes.openExternalMap'),
+          stopAddedBadge: t(lang, 'alerts.stopAddedBadge'),
+          stopRemovedBadge: t(lang, 'alerts.stopRemovedBadge'),
+          stopRelocatedBadge: t(lang, 'alerts.stopRelocatedBadge'),
+          beforeLabel: t(lang, 'alerts.beforeLabel'),
+          afterLabel: t(lang, 'alerts.afterLabel'),
+          pendingGtfsStopNote: t(lang, 'alerts.pendingGtfsStopNote'),
+          openRouteTimetable: t(lang, 'alerts.openRouteTimetable'),
+          openRouteMap: t(lang, 'alerts.openRouteMap'),
+        },
+      },
     });
     return res.status(200).type('html').send(html);
   });

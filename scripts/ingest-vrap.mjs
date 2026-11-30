@@ -1,7 +1,9 @@
 import sanitizeHtml from 'sanitize-html';
 import { pathToFileURL } from 'url';
 import { openDatabase } from '../src/db/schema.js';
-import { normalizeText } from '../src/utils/normalize.js';
+import { normalizeText, parseLithuanianEffectiveDate } from '../src/utils/normalize.js';
+
+export { parseLithuanianEffectiveDate };
 
 const WP_BASE = 'https://www.vrap.lt/wp-json/wp/v2';
 
@@ -431,6 +433,7 @@ function classifyPost(post) {
   const publishedAt = post.date || new Date().toISOString();
   const is2026 = publishedAt >= '2026-01-01';
   const isActive = is2026 && ['disruption', 'schedule_change', 'fare'].includes(severity) ? 1 : 0;
+  const parsedEffective = parseLithuanianEffectiveDate(`${titleLt} ${plain}`, publishedAt.slice(0, 4));
 
   return {
     wp_post_id: post.id,
@@ -444,7 +447,7 @@ function classifyPost(post) {
     affected_routes_json: JSON.stringify(routeList),
     affected_corridor: corridor,
     is_active: isActive,
-    effective_from: is2026 ? publishedAt.slice(0, 10) : null,
+    effective_from: parsedEffective || (is2026 ? publishedAt.slice(0, 10) : null),
     effective_until: null,
     source_url: post.link || `https://www.vrap.lt/${post.slug}/`
   };

@@ -1,4 +1,5 @@
 import sanitizeHtml from 'sanitize-html';
+import { t } from '../i18n/index.js';
 
 const ALLOWED_TAGS = [
   'h2', 'h3', 'h4', 'p', 'br', 'hr',
@@ -160,4 +161,111 @@ export function contrastTextForHex(hexColor) {
 /** Shared button rendering for expanding/reducing the interactive MapLibre shell across all map views. */
 export function renderExpandMapButton(expandLabel) {
   return `<button type="button" id="expand-map-btn" class="btn btn--secondary btn--sm" data-expand-map aria-pressed="false" aria-controls="planner-map-shell">⤢ ${escapeHtml(expandLabel)}</button>`;
+}
+
+/** Render concise Before -> After scannable change pills/items on alert cards and route notices. */
+export function renderAlertChangesHtml(lang, changes = [], { limit = 4 } = {}) {
+  if (!Array.isArray(changes) || changes.length === 0) return '';
+  const items = changes.slice(0, limit);
+  const rowsHtml = items
+    .map((ch) => {
+      if (ch.kind === 'time') {
+        const prefix = [ch.route ? `#${ch.route}` : '', ch.label || ''].filter(Boolean).join(' · ');
+        return `<li class="alert-diff-item alert-diff-item--time">
+          ${prefix ? `<span class="alert-diff-context">${escapeHtml(prefix)}</span>` : ''}
+          <span class="alert-diff-times tabular-nums">
+            <span class="alert-diff-old">${escapeHtml(t(lang, 'alerts.beforeLabel'))}: ${escapeHtml(ch.before)}</span>
+            <span aria-hidden="true">→</span>
+            <strong class="alert-diff-new">${escapeHtml(t(lang, 'alerts.afterLabel'))}: ${escapeHtml(ch.after)}</strong>
+          </span>
+        </li>`;
+      }
+      const badgeKey =
+        ch.kind === 'stop_added'
+          ? 'alerts.stopAddedBadge'
+          : ch.kind === 'stop_removed'
+            ? 'alerts.stopRemovedBadge'
+            : 'alerts.stopRelocatedBadge';
+      const symbol = ch.kind === 'stop_added' ? '+' : ch.kind === 'stop_removed' ? '−' : '⇄';
+      const cls =
+        ch.kind === 'stop_added'
+          ? 'added'
+          : ch.kind === 'stop_removed'
+            ? 'removed'
+            : 'relocated';
+      const stopName = ch.label || ch.after || ch.before || '';
+      const stopEl = ch.stopUrl
+        ? `<a class="alert-diff-stop-link" href="${escapeHtml(ch.stopUrl)}">${escapeHtml(stopName)}</a>`
+        : `<span class="alert-diff-stop-name">${escapeHtml(stopName)}</span>`;
+      return `<li class="alert-diff-item alert-diff-item--${cls}">
+        <span class="alert-diff-badge alert-diff-badge--${cls}"><span aria-hidden="true">${symbol}</span> ${escapeHtml(t(lang, badgeKey))}</span>
+        ${ch.route ? `<span class="alert-diff-route tabular-nums">#${escapeHtml(ch.route)}</span>` : ''}
+        ${stopEl}
+      </li>`;
+    })
+    .join('');
+  return `<div class="alert-diff-wrap">
+    <div class="alert-diff-title">${escapeHtml(t(lang, 'alerts.whatChangedHeading'))}</div>
+    <ul class="alert-diff-list">${rowsHtml}</ul>
+  </div>`;
+}
+
+/** Shared Before/After comparison toggle bar & legend rendered inside interactive route/alert map shells. */
+export function renderMapCompareToolbar(lang, { hasDiff = false, pendingStopNames = [] } = {}) {
+  const pendingNote =
+    Array.isArray(pendingStopNames) && pendingStopNames.length > 0
+      ? t(lang, 'alerts.pendingGtfsStopNote', { stops: pendingStopNames.join(', ') })
+      : '';
+  return `<div class="map-compare-toolbar">
+    <div id="map-compare-bar" class="map-compare-bar" role="group" aria-label="${escapeHtml(t(lang, 'alerts.whatChangedHeading'))}"${hasDiff ? '' : ' hidden'}>
+      <button type="button" class="btn btn--primary btn--sm map-compare-btn is-active" data-map-compare-mode="both" aria-pressed="true">${escapeHtml(t(lang, 'alerts.compareBothBtn'))}</button>
+      <button type="button" class="btn btn--secondary btn--sm map-compare-btn" data-map-compare-mode="before" aria-pressed="false">${escapeHtml(t(lang, 'alerts.beforeOnlyBtn'))}</button>
+      <button type="button" class="btn btn--secondary btn--sm map-compare-btn" data-map-compare-mode="after" aria-pressed="false">${escapeHtml(t(lang, 'alerts.afterOnlyBtn'))}</button>
+    </div>
+    <div id="map-compare-legend" class="map-legend map-compare-legend"${hasDiff ? '' : ' hidden'}>
+      <span class="map-legend__item"><span class="map-swatch map-swatch--after" aria-hidden="true"></span> ${escapeHtml(t(lang, 'alerts.legendAfterLine'))}</span>
+      <span class="map-legend__item"><span class="map-swatch map-swatch--before" aria-hidden="true"></span> ${escapeHtml(t(lang, 'alerts.legendBeforeLine'))}</span>
+      <span class="map-legend__item"><span class="map-pin-key map-pin-key--added" aria-hidden="true">+</span> ${escapeHtml(t(lang, 'alerts.stopAddedBadge'))}</span>
+      <span class="map-legend__item"><span class="map-pin-key map-pin-key--removed" aria-hidden="true">−</span> ${escapeHtml(t(lang, 'alerts.stopRemovedBadge'))}</span>
+      <span class="map-legend__item"><span class="map-pin-key map-pin-key--relocated" aria-hidden="true">⇄</span> ${escapeHtml(t(lang, 'alerts.stopRelocatedBadge'))}</span>
+    </div>
+    <p id="map-pending-note" class="muted-note map-pending-note"${pendingNote ? '' : ' hidden'}>${escapeHtml(pendingNote)}</p>
+  </div>`;
+}
+
+/** Direct in-portal navigation bridge appended inside expanded notices so riders never hunt for schedules or maps. */
+export function renderAlertPortalBridge(lang, item) {
+  const routes = Array.isArray(item.routes) ? item.routes : [];
+  const stopLinks = Array.isArray(item.stopLinks) ? item.stopLinks : [];
+  const hasAny = routes.length > 0 || stopLinks.length > 0 || item.corridor || item.sourceUrl;
+  if (!hasAny) return '';
+
+  const routeLinksHtml = routes
+    .map(
+      (r) => `<a class="btn btn--secondary btn--sm alert-bridge-link" href="${escapeHtml(r.routeUrl)}">${escapeHtml(t(lang, 'alerts.openRouteTimetable', { route: r.shortName }))}</a>
+        <a class="btn btn--ghost btn--sm alert-bridge-link" href="${escapeHtml(r.mapUrl)}">${escapeHtml(r.hasCompareDiff ? t(lang, 'alerts.compareBeforeAfterMap') : t(lang, 'alerts.openRouteMap'))}</a>`,
+    )
+    .join('');
+
+  const corridorHtml =
+    item.corridor && routes.length === 0
+      ? `<a class="btn btn--secondary btn--sm alert-bridge-link" href="${escapeHtml(item.corridor.url)}">${escapeHtml(t(lang, 'alerts.viewCorridorRoutes', { corridor: item.corridor.title }))}</a>`
+      : '';
+
+  const stopsHtml = stopLinks
+    .map(
+      (s) =>
+        `<a class="chip alert-bridge-stop" href="${escapeHtml(s.stopUrl)}">${escapeHtml(s.stopName)}</a>`,
+    )
+    .join('');
+
+  const sourceHtml = item.sourceUrl
+    ? `<a class="alert-source-link" href="${escapeHtml(item.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, 'alerts.originalSourceLink'))} ↗</a>`
+    : '';
+
+  return `<div class="alert-portal-bridge">
+    <div class="alert-portal-bridge__title">${escapeHtml(t(lang, 'alerts.portalDirectLinksHeading'))}</div>
+    <div class="alert-portal-bridge__links">${routeLinksHtml}${corridorHtml}${stopsHtml}</div>
+    ${sourceHtml ? `<div class="alert-portal-bridge__source">${sourceHtml}</div>` : ''}
+  </div>`;
 }
