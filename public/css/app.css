@@ -3987,3 +3987,26 @@ html[data-contrast="high"] :focus-visible {
   outline: 3px solid #0F172A;
   outline-offset: 2px;
 }
+
+/* Zero-CAPTCHA offscreen bot/agent trap shield */
+.sr-bot-shield {
+  position: absolute !important;
+  left: -10000px !important;
+  top: auto !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  white-space: nowrap !important;
+}
+
+.lf-email-status-note {
+  margin-top: 8px;
+}
+
+.lf-mailto-wrap {
+  margin-top: 10px;
+}

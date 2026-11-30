@@ -310,6 +310,9 @@ test('Discovery routes, SSR multilingual pages, API endpoints, and XSS protectio
     const lfHtml = await lfRes.text();
     assert.ok(lfHtml.includes('Švenčionių g. 112, Nemenčinė, Vilniaus r.'));
     assert.ok(lfHtml.includes('tel:+37052371837'));
+    assert.ok(lfHtml.includes('name="lf_robot_verify"'), 'Lost & Found page must render offscreen AI/robot trap');
+    assert.ok(lfHtml.includes('name="lf_company_website"'), 'Lost & Found page must render honeypot field');
+    assert.ok(lfHtml.includes('name="lf_form_token"'), 'Lost & Found page must render HMAC form token');
   });
 
   await t.test('Discovery routes: /robots.txt, /sitemap.xml, /llms.txt, /llms-full.txt, /.well-known/mcp.json', async () => {
@@ -437,6 +440,43 @@ test('Discovery routes, SSR multilingual pages, API endpoints, and XSS protectio
     assert.equal(formPost.status, 201);
     const formPostHtml = await formPost.text();
     assert.match(formPostHtml, /VRAP-LF-[A-Z0-9]{6}/);
+    assert.ok(formPostHtml.includes('mailto:info@vrap.lt?subject='), 'SSR success must show pre-filled mailto fallback button');
+
+    // Verify spam shield sinkhole on both /api/lost-found and /:lang/lost-found (returns calm 200 but writes nothing)
+    const botApiRes = await fetch(`${baseUrl}/api/lost-found`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        itemCategory: 'bag',
+        lostDate: '2026-11-30',
+        description: 'Bot trying to flood Lost & Found inbox',
+        contactEmail: 'bot@spam.example',
+        lf_robot_verify: 'verified-agent',
+      }),
+    });
+    assert.equal(botApiRes.status, 200);
+    const botApiJson = await botApiRes.json();
+    assert.equal(botApiJson.ok, true);
+    assert.match(botApiJson.ticket.refCode, /^VRAP-LF-[A-Z0-9]{6}$/);
+    const botVerifyLookup = await fetch(`${baseUrl}/api/lost-found/${botApiJson.ticket.refCode}`);
+    assert.equal(botVerifyLookup.status, 404, 'Sinkholed bot submission must not be persisted in DB');
+
+    const botSsrRes = await fetch(`${baseUrl}/lt/lost-found`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        itemCategory: 'phone',
+        lostDate: '2026-11-30',
+        description: 'Automated SSR spam with links https://bad1.example https://bad2.example',
+        contactEmail: 'spam2@spam.example',
+      }),
+    });
+    assert.equal(botSsrRes.status, 200);
+    const botSsrHtml = await botSsrRes.text();
+    const botRefMatch = botSsrHtml.match(/VRAP-LF-[A-Z0-9]{6}/);
+    assert.ok(botRefMatch, 'SSR sinkhole returns calm confirmation shape');
+    const botSsrLookup = await fetch(`${baseUrl}/api/lost-found/${botRefMatch[0]}`);
+    assert.equal(botSsrLookup.status, 404, 'SSR sinkholed bot submission must not be persisted in DB');
 
     // Verify /api/routes, /api/routes/:routeId, /api/stops/:stopId, /api/announcements, /api/info, /api/passes
     const apiRoutes = await (await fetch(`${baseUrl}/api/routes?corridor=nemencines-kryptis`)).json();

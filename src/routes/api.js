@@ -5,36 +5,16 @@ import { searchPlaces, searchPlacesWithExternal, liveRcFallback } from '../servi
 import { planJourneyWithFallback, activeServiceIdsForDate, addDaysIso } from '../services/plannerEngine.js';
 import { matchRouteAnnouncements } from '../services/announcementMatcher.js';
 import { computeRouteBeforeAfterMap, resolveCanonicalRoute } from '../services/announcementEnricher.js';
-import { createLostFoundTicket, getLostFoundTicket } from '../services/lostFoundService.js';
+import { getLostFoundTicket, submitLostFoundTicket } from '../services/lostFoundService.js';
+import {
+  createRateLimiter,
+  createContactBurstLimiter,
+  verifyLostFoundSubmission,
+  isSameOriginBrowserPost,
+  generateSyntheticRefCode,
+} from '../services/formSpamShield.js';
 import { formatSecToHm, getVilniusNow, haversineKm, naturalRouteSort, normalizeText, parseShapeCoords } from '../utils/normalize.js';
 import { generateQrSvg } from '../views/qr.js';
-
-function createRateLimiter({ windowMs, max }) {
-  const hits = new Map();
-  return function rateLimitMiddleware(req, res, next) {
-    const now = Date.now();
-    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
-    const entry = hits.get(ip);
-    if (!entry || now > entry.resetAt) {
-      if (hits.size > 5000) {
-        for (const [k, v] of hits.entries()) {
-          if (now > v.resetAt) hits.delete(k);
-        }
-      }
-      hits.set(ip, { count: 1, resetAt: now + windowMs });
-      return next();
-    }
-    entry.count += 1;
-    if (entry.count > max) {
-      return res.status(429).json({
-        ok: false,
-        error: 'rate_limit_exceeded',
-        retryAfterSec: Math.ceil((entry.resetAt - now) / 1000),
-      });
-    }
-    return next();
-  };
-}
 
 export function parseViaInput(rawVia, rawStopovers) {
   if (rawVia === undefined || rawVia === null || rawVia === '') return [];
@@ -562,7 +542,8 @@ export function createApiRouter(db, opts = {}) {
   const baseUrl = String(opts.baseUrl || process.env.VRAP_BASE_URL || 'https://vrap.mpro.site').replace(/\/+$/, '');
 
   const placesLimiter = createRateLimiter(opts.placesRateLimit || { windowMs: 60_000, max: 120 });
-  const lostFoundLimiter = createRateLimiter(opts.lostFoundRateLimit || { windowMs: 600_000, max: 15 });
+  const lostFoundLimiter = opts.lostFoundLimiter || createRateLimiter(opts.lostFoundRateLimit || { windowMs: 600_000, max: 15 });
+  const contactLimiter = opts.contactLimiter || createContactBurstLimiter(opts.contactRateLimit || { windowMs: 3_600_000, max: 3 });
 
   router.get('/health', (_req, res) => {
     const emergency = getEmergencyStatus(db);
@@ -778,10 +759,45 @@ export function createApiRouter(db, opts = {}) {
     return res.status(200).json({ ok: true, monthlyPasses, tariffRules });
   });
 
-  router.post('/lost-found', lostFoundLimiter, (req, res) => {
+  router.post('/lost-found', lostFoundLimiter, async (req, res) => {
+    if (!isSameOriginBrowserPost(req)) {
+      return res.status(403).json({ ok: false, error: 'cross_origin_forbidden' });
+    }
+    const body = req.body || {};
+    const shield = verifyLostFoundSubmission(body, { env: opts.env || process.env });
+    if (!shield.allow) {
+      return res.status(200).json({
+        ok: true,
+        ticket: {
+          refCode: generateSyntheticRefCode(),
+          status: 'submitted',
+          emailStatus: 'recorded',
+          itemCategory: String(body.itemCategory || 'other'),
+          lostDate: String(body.lostDate || getVilniusNow().dateStr),
+        },
+      });
+    }
+
+    const burst = contactLimiter.check(body);
+    if (!burst.allowed) {
+      return res.status(429).json({
+        ok: false,
+        error: 'rate_limit_exceeded',
+        retryAfterSec: burst.retryAfterSec,
+      });
+    }
+
     try {
-      const ticket = createLostFoundTicket(db, req.body || {});
-      return res.status(201).json({ ok: true, ticket });
+      const result = await submitLostFoundTicket(db, body, {
+        clientIp: req.ip || req.socket?.remoteAddress || '',
+        env: opts.env || process.env,
+        sendMailFn: opts.sendMailFn,
+      });
+      return res.status(201).json({
+        ok: true,
+        ticket: result.ticket,
+        deduplicated: result.deduplicated,
+      });
     } catch (err) {
       if (err?.name === 'ZodError') {
         return res.status(400).json({

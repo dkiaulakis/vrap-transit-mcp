@@ -262,6 +262,14 @@ export function initSchema(db) {
       contact_email TEXT,
       lang TEXT NOT NULL DEFAULT 'lt',
       status TEXT NOT NULL DEFAULT 'submitted',
+      email_status TEXT NOT NULL DEFAULT 'not_configured',
+      email_mode TEXT NOT NULL DEFAULT 'record',
+      email_recipient TEXT,
+      email_message_id TEXT,
+      email_sent_at TEXT,
+      email_error TEXT,
+      payload_hash TEXT,
+      client_ip_hash TEXT,
       created_at TEXT NOT NULL
     );
 
@@ -345,4 +353,40 @@ export function initSchema(db) {
       tokenize='unicode61'
     );
   `);
+
+  ensureLostFoundColumns(db);
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_lf_payload_hash ON lost_found_tickets(payload_hash, created_at);
+    CREATE INDEX IF NOT EXISTS idx_lf_sent_at ON lost_found_tickets(email_sent_at);
+  `);
+}
+
+/**
+ * Idempotently migrate existing SQLite databases to carry Lost & Found email telemetry
+ * and duplicate-suppression columns without rebuilding the database file.
+ */
+export function ensureLostFoundColumns(db) {
+  const existing = new Set(
+    db
+      .prepare('PRAGMA table_info(lost_found_tickets)')
+      .all()
+      .map((col) => String(col.name || '').toLowerCase())
+  );
+
+  const additions = [
+    ['email_status', "TEXT NOT NULL DEFAULT 'not_configured'"],
+    ['email_mode', "TEXT NOT NULL DEFAULT 'record'"],
+    ['email_recipient', 'TEXT'],
+    ['email_message_id', 'TEXT'],
+    ['email_sent_at', 'TEXT'],
+    ['email_error', 'TEXT'],
+    ['payload_hash', 'TEXT'],
+    ['client_ip_hash', 'TEXT'],
+  ];
+
+  for (const [col, def] of additions) {
+    if (!existing.has(col)) {
+      db.exec(`ALTER TABLE lost_found_tickets ADD COLUMN ${col} ${def}`);
+    }
+  }
 }

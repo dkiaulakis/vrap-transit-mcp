@@ -1,7 +1,16 @@
 import express from 'express';
 import { DEFAULT_LANG, SUPPORTED_LANGS, formatHrefLangs, isSupportedLang, t } from '../i18n/index.js';
 import { getEmergencyStatus } from '../services/emergencyService.js';
-import { createLostFoundTicket, getContactAvailability, getLostFoundTicket } from '../services/lostFoundService.js';
+import { getContactAvailability, getLostFoundTicket, submitLostFoundTicket } from '../services/lostFoundService.js';
+import {
+  createContactBurstLimiter,
+  createRateLimiter,
+  generateSyntheticRefCode,
+  isSameOriginBrowserPost,
+  resolveFormSigningKey,
+  signFormToken,
+  verifyLostFoundSubmission,
+} from '../services/formSpamShield.js';
 import { normalizeWalkRadiusM, planJourneyWithFallback, resolvePlaceWithFallback } from '../services/plannerEngine.js';
 import { getVilniusNow, normalizeText } from '../utils/normalize.js';
 import { renderLayout } from '../views/layout.js';
@@ -397,6 +406,8 @@ ${contradictionLines}
 export function createPagesRouter(db, opts = {}) {
   const router = express.Router();
   const baseUrl = getBaseUrl(opts);
+  const lostFoundLimiter = opts.lostFoundLimiter || createRateLimiter(opts.lostFoundRateLimit || { windowMs: 600_000, max: 15 });
+  const contactLimiter = opts.contactLimiter || createContactBurstLimiter(opts.contactRateLimit || { windowMs: 3_600_000, max: 3 });
 
   router.use(express.urlencoded({ extended: false }));
 
@@ -1111,6 +1122,8 @@ export function createPagesRouter(db, opts = {}) {
     const topAlerts = getTopAlerts(db, lang);
     const availability = getContactAvailability();
     const todayStr = getVilniusNow().dateStr;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const formToken = signFormToken({ key: resolveFormSigningKey(opts.env || process.env), nowSec });
 
     const lookupRef = String(req.query.ref || '').trim();
     const lookupAttempted = lookupRef.length > 0;
@@ -1123,6 +1136,8 @@ export function createPagesRouter(db, opts = {}) {
       lookupRef,
       lookupTicket,
       lookupAttempted,
+      formToken,
+      formLoadedAt: String(nowSec),
       isReadonly: emergencyStatus.mode === 'readonly',
     });
 
@@ -1139,29 +1154,71 @@ export function createPagesRouter(db, opts = {}) {
         { name: t(lang, 'nav.plan'), url: `/${lang}/` },
         { name: t(lang, 'nav.lostFound'), url: `/${lang}/lost-found` },
       ],
+      pageData: {
+        page: 'lostFound',
+        lang,
+        i18n: {
+          emailSentNote: t(lang, 'lostFound.emailSentNote'),
+          emailFallbackNote: t(lang, 'lostFound.emailFallbackNote'),
+          sendEmailCopyBtn: t(lang, 'lostFound.sendEmailCopyBtn'),
+          rateLimitedError: t(lang, 'lostFound.rateLimitedError'),
+        },
+      },
       bodyHtml,
     });
     return res.status(200).type('html').send(html);
   });
 
-  router.post('/:lang/lost-found', requireValidLang, (req, res) => {
+  router.post('/:lang/lost-found', requireValidLang, lostFoundLimiter, async (req, res) => {
     const lang = req.lang;
+    if (!isSameOriginBrowserPost(req)) {
+      return res.status(403).type('text/plain; charset=utf-8').send('403 Forbidden');
+    }
+
     const emergencyStatus = getEmergencyStatus(db);
     const topAlerts = getTopAlerts(db, lang);
     const availability = getContactAvailability();
     const todayStr = getVilniusNow().dateStr;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const formToken = signFormToken({ key: resolveFormSigningKey(opts.env || process.env), nowSec });
 
     let submittedTicket = null;
     let submitError = '';
     const formValues = req.body || {};
 
-    try {
-      submittedTicket = createLostFoundTicket(db, { ...formValues, lang });
-    } catch (err) {
-      submitError =
-        err?.name === 'ZodError'
-          ? err.issues.map((i) => i.message).join('; ')
-          : err.message || t(lang, 'common.errorGeneric');
+    const shield = verifyLostFoundSubmission(formValues, { env: opts.env || process.env });
+    if (!shield.allow) {
+      submittedTicket = {
+        refCode: generateSyntheticRefCode(),
+        status: 'submitted',
+        emailStatus: 'recorded',
+        itemCategory: String(formValues.itemCategory || 'other'),
+        lostDate: String(formValues.lostDate || todayStr),
+        description: String(formValues.description || ''),
+      };
+    } else {
+      const burst = contactLimiter.check(formValues);
+      if (!burst.allowed) {
+        submitError = t(lang, 'lostFound.rateLimitedError');
+      } else {
+        try {
+          const result = await submitLostFoundTicket(
+            db,
+            { ...formValues, lang },
+            {
+              clientIp: req.ip || req.socket?.remoteAddress || '',
+              env: opts.env || process.env,
+              sendMailFn: opts.sendMailFn,
+            }
+          );
+          submittedTicket = result.ticket;
+        } catch (err) {
+          submitError =
+            err?.name === 'ZodError'
+              ? err.issues.map((i) => i.message).join('; ')
+              : err.message || t(lang, 'common.errorGeneric');
+        }
+      }
     }
 
     const bodyHtml = renderLostFoundPage({
@@ -1170,6 +1227,8 @@ export function createPagesRouter(db, opts = {}) {
       todayStr,
       submittedTicket,
       submitError,
+      formToken,
+      formLoadedAt: String(nowSec),
       formValues: submittedTicket ? {} : formValues,
       isReadonly: emergencyStatus.mode === 'readonly',
     });
@@ -1187,9 +1246,20 @@ export function createPagesRouter(db, opts = {}) {
         { name: t(lang, 'nav.plan'), url: `/${lang}/` },
         { name: t(lang, 'nav.lostFound'), url: `/${lang}/lost-found` },
       ],
+      pageData: {
+        page: 'lostFound',
+        lang,
+        i18n: {
+          emailSentNote: t(lang, 'lostFound.emailSentNote'),
+          emailFallbackNote: t(lang, 'lostFound.emailFallbackNote'),
+          sendEmailCopyBtn: t(lang, 'lostFound.sendEmailCopyBtn'),
+          rateLimitedError: t(lang, 'lostFound.rateLimitedError'),
+        },
+      },
       bodyHtml,
     });
-    return res.status(submittedTicket ? 201 : 400).type('html').send(html);
+    const statusCode = submittedTicket ? (shield.allow ? 201 : 200) : submitError === t(lang, 'lostFound.rateLimitedError') ? 429 : 400;
+    return res.status(statusCode).type('html').send(html);
   });
 
   router.use('/:lang/*', requireValidLang, (req, res) => {

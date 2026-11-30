@@ -2550,6 +2550,10 @@
   const lfResult = document.getElementById('lf-submit-result');
   const lfError = document.getElementById('lf-submit-error');
   if (lfForm && lfResult && lfError) {
+    const tsInput = lfForm.querySelector('[data-wb-shield="ts"]');
+    if (tsInput && !tsInput.value) {
+      tsInput.value = String(Math.floor(Date.now() / 1000));
+    }
     lfForm.addEventListener('submit', async (ev) => {
       if (!window.fetch) return;
       ev.preventDefault();
@@ -2566,16 +2570,44 @@
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
-          lfError.replaceChildren(el('p', '', data.message || 'Error'));
+          const msg = res.status === 429 && pageData?.i18n?.rateLimitedError
+            ? pageData.i18n.rateLimitedError
+            : (data.message || 'Error');
+          lfError.replaceChildren(el('p', '', msg));
           lfError.hidden = false;
           return;
         }
-        lfResult.replaceChildren(
-          el('h2', '', data.ticket.refCode),
-          el('p', '', `${data.ticket.itemCategory} · ${data.ticket.lostDate}`),
-        );
+        const ticket = data.ticket || {};
+        const delivered = ticket.emailStatus === 'sent' || ticket.emailStatus === 'redirected';
+        const statusMsg = delivered
+          ? (pageData?.i18n?.emailSentNote || '')
+          : (pageData?.i18n?.emailFallbackNote || '');
+        const mailtoSubject = `VRAP Radiniai ${ticket.refCode || ''} (${ticket.itemCategory || ''}, ${ticket.lostDate || ''})`;
+        const mailtoBody = [
+          `Ref: ${ticket.refCode || ''}`,
+          `Item: ${ticket.itemCategory || '-'}`,
+          `Route: ${ticket.routeHint || '-'} (${ticket.directionHint || '-'})`,
+          `Date: ${ticket.lostDate || '-'} ${ticket.lostTimeApprox || ''}`.trim(),
+          '',
+          String(ticket.description || payload.description || '').slice(0, 600),
+        ].join('\n');
+        const mailtoHref = `mailto:info@vrap.lt?subject=${encodeURIComponent(mailtoSubject)}&body=${encodeURIComponent(mailtoBody)}`;
+
+        const children = [
+          el('h2', '', ticket.refCode || ''),
+          el('p', '', `${ticket.itemCategory || ''} · ${ticket.lostDate || ''}`),
+        ];
+        if (statusMsg) children.push(el('p', 'muted-note lf-email-status-note', statusMsg));
+        const mailLink = el('a', 'btn btn--secondary', pageData?.i18n?.sendEmailCopyBtn || 'info@vrap.lt');
+        mailLink.href = mailtoHref;
+        const wrap = el('p', 'lf-mailto-wrap');
+        wrap.appendChild(mailLink);
+        children.push(wrap);
+
+        lfResult.replaceChildren(...children);
         lfResult.hidden = false;
         lfForm.reset();
+        if (tsInput) tsInput.value = String(Math.floor(Date.now() / 1000));
       } catch {
         lfForm.submit();
       }

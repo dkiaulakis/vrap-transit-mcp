@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { z } from 'zod';
 import { getVilniusNow } from '../utils/normalize.js';
+import { dispatchLostFoundEmail } from './lostFoundMailer.js';
 
 const WEEKDAY_ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const WEEKDAY_LABELS = {
@@ -135,20 +136,77 @@ export function getContactAvailability(nowDate = new Date()) {
   };
 }
 
+function computePayloadHash(parsed) {
+  const norm = [
+    String(parsed.itemCategory || '').toLowerCase(),
+    String(parsed.lostDate || ''),
+    String(parsed.routeHint || '').toLowerCase().trim(),
+    String(parsed.description || '').toLowerCase().replace(/\s+/g, ' ').trim(),
+    String(parsed.contactPhone || '').replace(/[^\d+]/g, ''),
+    String(parsed.contactEmail || '').toLowerCase().trim(),
+  ].join('|');
+  return crypto.createHash('sha256').update(norm).digest('hex').slice(0, 32);
+}
+
+function hashClientIp(ip) {
+  const raw = String(ip || '').trim();
+  if (!raw) return null;
+  return crypto.createHash('sha256').update(`vrap-lf-ip:${raw}`).digest('hex').slice(0, 20);
+}
+
 /**
  * Validate and persist a new Lost & Found ticket with a unique VRAP-LF-XXXXXX ref code.
+ * Deduplicates identical submissions within a 15-minute window to protect both DB and inbox.
  */
-export function createLostFoundTicket(db, payload) {
+export function createLostFoundTicket(db, payload, opts = {}) {
   const parsed = LostFoundPayloadSchema.parse(payload);
+  const payloadHash = computePayloadHash(parsed);
+
+  const existing = db
+    .prepare(`
+      SELECT ref_code, item_category, route_hint, direction_hint,
+             lost_date, lost_time_approx, description,
+             contact_name, contact_phone, contact_email, lang, status,
+             email_status, created_at
+      FROM lost_found_tickets
+      WHERE payload_hash = ?
+        AND created_at >= datetime('now', '-15 minutes')
+      ORDER BY id DESC
+      LIMIT 1
+    `)
+    .get(payloadHash);
+
+  if (existing) {
+    return {
+      refCode: existing.ref_code,
+      status: existing.status,
+      emailStatus: existing.email_status || 'not_configured',
+      itemCategory: existing.item_category,
+      routeHint: existing.route_hint,
+      directionHint: existing.direction_hint,
+      lostDate: existing.lost_date,
+      lostTimeApprox: existing.lost_time_approx,
+      description: existing.description,
+      contactName: existing.contact_name,
+      contactPhone: existing.contact_phone,
+      contactEmail: existing.contact_email,
+      lang: existing.lang,
+      createdAt: existing.created_at,
+      deduplicated: true,
+    };
+  }
+
   const refCode = generateRefCode(db);
-  const createdAt = new Date().toISOString();
+  const createdAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const ipHash = hashClientIp(opts.clientIp);
 
   db.prepare(`
     INSERT INTO lost_found_tickets (
       ref_code, item_category, route_hint, direction_hint,
       lost_date, lost_time_approx, description,
-      contact_name, contact_phone, contact_email, lang, status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?)
+      contact_name, contact_phone, contact_email, lang, status,
+      email_status, payload_hash, client_ip_hash, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', 'not_configured', ?, ?, ?)
   `).run(
     refCode,
     parsed.itemCategory,
@@ -161,21 +219,92 @@ export function createLostFoundTicket(db, payload) {
     parsed.contactPhone || null,
     parsed.contactEmail || null,
     parsed.lang,
+    payloadHash,
+    ipHash,
     createdAt
   );
 
   return {
     refCode,
     status: 'submitted',
+    emailStatus: 'not_configured',
     itemCategory: parsed.itemCategory,
     routeHint: parsed.routeHint || null,
     directionHint: parsed.directionHint || null,
     lostDate: parsed.lostDate,
     lostTimeApprox: parsed.lostTimeApprox || null,
     description: parsed.description,
+    contactName: parsed.contactName || null,
+    contactPhone: parsed.contactPhone || null,
+    contactEmail: parsed.contactEmail || null,
     lang: parsed.lang,
-    createdAt
+    createdAt,
+    deduplicated: false,
   };
+}
+
+/**
+ * Strip internal PII fields before returning a Lost & Found ticket in HTTP/API responses.
+ */
+export function toPublicLostFoundTicket(ticket) {
+  if (!ticket) return null;
+  return {
+    refCode: ticket.refCode,
+    status: ticket.status,
+    emailStatus: ticket.emailStatus || 'not_configured',
+    itemCategory: ticket.itemCategory,
+    routeHint: ticket.routeHint || null,
+    directionHint: ticket.directionHint || null,
+    lostDate: ticket.lostDate,
+    lostTimeApprox: ticket.lostTimeApprox || null,
+    description: ticket.description,
+    lang: ticket.lang,
+    createdAt: ticket.createdAt,
+    deduplicated: Boolean(ticket.deduplicated),
+  };
+}
+
+/**
+ * Validate, deduplicate, persist, and dispatch dispatch-office email via the C85 mailer.
+ */
+export async function submitLostFoundTicket(db, payload, opts = {}) {
+  const internalTicket = createLostFoundTicket(db, payload, opts);
+  if (internalTicket.deduplicated) {
+    return {
+      ticket: toPublicLostFoundTicket(internalTicket),
+      deduplicated: true,
+      delivery: {
+        sent: false,
+        status: internalTicket.emailStatus || 'recorded',
+        reason: 'deduplicated',
+      },
+    };
+  }
+
+  const delivery = await dispatchLostFoundEmail(db, internalTicket, opts);
+  return {
+    ticket: toPublicLostFoundTicket({ ...internalTicket, emailStatus: delivery.status }),
+    deduplicated: false,
+    delivery,
+  };
+}
+
+/**
+ * Build a 1-tap pre-filled `mailto:info@vrap.lt` fallback link for a submitted ticket.
+ */
+export function buildLostFoundMailtoHref(ticket, lang = 'lt') {
+  if (!ticket || !ticket.refCode) return 'mailto:info@vrap.lt';
+  const subject = `VRAP Radiniai ${ticket.refCode} (${ticket.itemCategory || ''}, ${ticket.lostDate || ''})`;
+  const body = [
+    `Ref: ${ticket.refCode}`,
+    `Item: ${ticket.itemCategory || '-'}`,
+    `Route: ${ticket.routeHint || '-'} (${ticket.directionHint || '-'})`,
+    `Date: ${ticket.lostDate || '-'} ${ticket.lostTimeApprox || ''}`.trim(),
+    `Portal language: ${lang}`,
+    '',
+    String(ticket.description || '').slice(0, 600),
+  ].join('\n');
+  return `mailto:info@vrap.lt?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
 /**
@@ -189,7 +318,7 @@ export function getLostFoundTicket(db, refCode) {
     .prepare(`
       SELECT ref_code, item_category, route_hint, direction_hint,
              lost_date, lost_time_approx, description,
-             contact_phone, contact_email, lang, status, created_at
+             contact_phone, contact_email, lang, status, email_status, created_at
       FROM lost_found_tickets
       WHERE ref_code = ?
     `)
@@ -200,6 +329,7 @@ export function getLostFoundTicket(db, refCode) {
   return {
     refCode: row.ref_code,
     status: row.status,
+    emailStatus: row.email_status || 'not_configured',
     itemCategory: row.item_category,
     routeHint: row.route_hint,
     directionHint: row.direction_hint,

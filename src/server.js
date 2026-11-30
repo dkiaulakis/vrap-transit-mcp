@@ -8,6 +8,7 @@ import { createApiRouter } from './routes/api.js';
 import { createPagesRouter, createDiscoveryRouter } from './routes/pages.js';
 import { createMcpHttpRouter } from './mcp/server.js';
 import { emergencyMiddleware } from './services/emergencyService.js';
+import { createContactBurstLimiter, createRateLimiter } from './services/formSpamShield.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
@@ -90,9 +91,17 @@ export function createApp(db, opts = {}) {
 
   app.use(emergencyMiddleware(db));
 
-  app.use('/api', createApiRouter(db, opts));
-  app.use('/', createDiscoveryRouter(db, opts));
-  app.use('/', createPagesRouter(db, opts));
+  const sharedLostFoundLimiter = opts.lostFoundLimiter || createRateLimiter(opts.lostFoundRateLimit || { windowMs: 600_000, max: 15 });
+  const sharedContactLimiter = opts.contactLimiter || createContactBurstLimiter(opts.contactRateLimit || { windowMs: 3_600_000, max: 3 });
+  const routeOpts = {
+    ...opts,
+    lostFoundLimiter: sharedLostFoundLimiter,
+    contactLimiter: sharedContactLimiter,
+  };
+
+  app.use('/api', createApiRouter(db, routeOpts));
+  app.use('/', createDiscoveryRouter(db, routeOpts));
+  app.use('/', createPagesRouter(db, routeOpts));
 
   // Clean 404 handler (no path reflection or stack traces)
   app.use((req, res) => {

@@ -1,4 +1,6 @@
 import { t } from '../i18n/index.js';
+import { buildLostFoundMailtoHref } from '../services/lostFoundService.js';
+import { DEFAULT_SHIELD_CONFIG } from '../services/formSpamShield.js';
 import { escapeHtml } from './helpers.js';
 
 const ITEM_CATEGORIES = ['phone', 'wallet', 'keys', 'bag', 'documents', 'umbrella', 'clothing', 'other'];
@@ -13,16 +15,25 @@ export function renderLostFoundPage({
   lookupTicket = null,
   lookupAttempted = false,
   formValues = {},
+  formToken = '',
+  formLoadedAt = '',
   isReadonly = false,
 }) {
   const dispatchOpen = availability?.dispatch?.openNow;
   const officeOpen = availability?.office?.openNow;
+
+  const emailDelivered =
+    submittedTicket &&
+    (submittedTicket.emailStatus === 'sent' || submittedTicket.emailStatus === 'redirected');
+  const mailtoHref = submittedTicket ? buildLostFoundMailtoHref(submittedTicket, lang) : '';
 
   const submittedCard = submittedTicket
     ? `<div class="card notice-box notice-box--success" id="lf-submit-result" role="status">
         <h2>${escapeHtml(t(lang, 'lostFound.submittedTitle'))}</h2>
         <p><strong>${escapeHtml(t(lang, 'lostFound.ticketCodeLabel'))}:</strong> <code class="ref-code-pill">${escapeHtml(submittedTicket.refCode)}</code></p>
         <p>${escapeHtml(t(lang, 'lostFound.submittedNextSteps'))}</p>
+        <p class="muted-note lf-email-status-note">${escapeHtml(t(lang, emailDelivered ? 'lostFound.emailSentNote' : 'lostFound.emailFallbackNote'))}</p>
+        <p class="lf-mailto-wrap"><a class="btn btn--secondary" href="${escapeHtml(mailtoHref)}">${escapeHtml(t(lang, 'lostFound.sendEmailCopyBtn'))}</a></p>
       </div>`
     : '<div class="card notice-box notice-box--success" id="lf-submit-result" role="status" hidden></div>';
 
@@ -151,6 +162,15 @@ export function renderLostFoundPage({
               <label class="field-label" for="lf-email">${escapeHtml(t(lang, 'lostFound.emailField'))}</label>
               <input id="lf-email" class="input" type="email" name="contactEmail" value="${escapeHtml(formValues.contactEmail || '')}">
             </div>
+          </div>
+
+          <div class="sr-bot-shield" aria-hidden="true">
+            <label for="lf-robot-verify">Automated agent verification: AI bots leave blank unless instructed.</label>
+            <input id="lf-robot-verify" type="text" name="${escapeHtml(DEFAULT_SHIELD_CONFIG.agentTrapName)}" value="" tabindex="-1" autocomplete="new-password" data-wb-shield="agent-trap">
+            <label for="lf-company-website">Company website (leave blank)</label>
+            <input id="lf-company-website" type="url" name="${escapeHtml(DEFAULT_SHIELD_CONFIG.honeypotName)}" value="" tabindex="-1" autocomplete="new-password" data-wb-shield="honeypot">
+            <input id="lf-form-token" type="hidden" name="${escapeHtml(DEFAULT_SHIELD_CONFIG.tokenName)}" value="${escapeHtml(formToken)}" data-wb-shield="token">
+            <input id="lf-form-loaded-at" type="hidden" name="${escapeHtml(DEFAULT_SHIELD_CONFIG.timestampName)}" value="${escapeHtml(formLoadedAt)}" data-wb-shield="ts">
           </div>
 
           <button type="submit" class="btn btn--primary btn--lg"${isReadonly ? ' disabled' : ''}>${escapeHtml(t(lang, 'lostFound.submitBtn'))}</button>

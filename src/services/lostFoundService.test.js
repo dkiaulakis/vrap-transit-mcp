@@ -5,7 +5,9 @@ import { initSchema } from '../db/schema.js';
 import {
   getContactAvailability,
   createLostFoundTicket,
-  getLostFoundTicket
+  getLostFoundTicket,
+  submitLostFoundTicket,
+  buildLostFoundMailtoHref,
 } from './lostFoundService.js';
 
 function createMemDb() {
@@ -99,5 +101,52 @@ test('lostFoundService: createLostFoundTicket validates payload and generates un
   assert.equal(view.contactEmail, undefined);
 
   assert.equal(getLostFoundTicket(db, 'VRAP-LF-000000'), null);
+  db.close();
+});
+
+test('lostFoundService: submitLostFoundTicket deduplicates rapid double-submits, dispatches via C85 mailer once, and builds mailto fallback', async () => {
+  const db = createMemDb();
+  let sendCount = 0;
+  const mockSend = async () => {
+    sendCount += 1;
+    return { messageId: `<msg-${sendCount}@vrap.mpro.site>` };
+  };
+
+  const payload = {
+    itemCategory: 'bag',
+    lostDate: '2026-11-30',
+    routeHint: '148',
+    description: 'Pilka kuprinė su nešiojamuoju kompiuteriu ant galinės sėdynės',
+    contactName: 'Rasa',
+    contactEmail: 'rasa@example.lt',
+    lang: 'lt',
+  };
+
+  const env = {
+    VRAP_SMTP_HOST: 'smtp-relay',
+    VRAP_SMTP_PORT: '25',
+    VRAP_SMTP_FROM: 'darius@kiaulakis.lt',
+    VRAP_LOST_FOUND_EMAIL_MODE: 'redirect',
+    VRAP_LOST_FOUND_EMAIL_REDIRECT_TO: 'darius@kiaulakis.lt',
+    VRAP_LOST_FOUND_EMAIL_TO: 'info@vrap.lt',
+  };
+
+  const first = await submitLostFoundTicket(db, payload, { env, sendMailFn: mockSend });
+  assert.equal(first.deduplicated, false);
+  assert.equal(first.ticket.emailStatus, 'redirected');
+  assert.equal(sendCount, 1);
+
+  const second = await submitLostFoundTicket(db, payload, { env, sendMailFn: mockSend });
+  assert.equal(second.deduplicated, true);
+  assert.equal(second.ticket.refCode, first.ticket.refCode);
+  assert.equal(sendCount, 1, 'Duplicate submission within 15 min must not re-send email');
+
+  const safeView = getLostFoundTicket(db, first.ticket.refCode);
+  assert.equal(safeView.emailStatus, 'redirected');
+  assert.equal(safeView.emailRecipient, undefined);
+
+  const mailto = buildLostFoundMailtoHref(first.ticket, 'lt');
+  assert.ok(mailto.startsWith('mailto:info@vrap.lt?'));
+  assert.ok(mailto.includes(encodeURIComponent(first.ticket.refCode)));
   db.close();
 });
