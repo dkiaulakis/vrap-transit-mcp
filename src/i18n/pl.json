@@ -458,7 +458,10 @@
     "installBtn": "Zainstaluj aplikację",
     "installBannerTitle": "Używaj VRAP jak aplikacji mobilnej",
     "installBannerSub": "Szybkie uruchamianie z ekranu głównego na pełnym ekranie.",
-    "iosHint": "iPhone / Safari: stuknij Udostępnij → „Do ekranu początkowego”.",
-    "installedBadge": "Aplikacja zainstalowana"
+    "iosHint": "iPhone / iPad: kliknij Udostępnij (⬆) → Dodaj do ekranu głównego.",
+    "installedBadge": "Aplikacja zainstalowana",
+    "androidHint": "Android / Chrome: otwórz menu (⋮) → Zainstaluj aplikację lub Dodaj do ekranu głównego.",
+    "desktopHint": "Komputer: kliknij ikonę instalacji w pasku adresu lub menu przeglądarki → Zainstaluj.",
+    "addIconFooter": "Dodaj ikonę aplikacji na ekran"
   }
 }

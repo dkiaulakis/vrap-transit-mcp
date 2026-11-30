@@ -458,7 +458,10 @@
     "installBtn": "Įdiegti programėlę",
     "installBannerTitle": "Naudokite VRAP kaip telefono programėlę",
     "installBannerSub": "Greitas startas iš pradinio ekrano be naršyklės juostų.",
-    "iosHint": "iPhone / Safari: paspauskite Bendrinti → „Pridėti prie pradinio ekrano“.",
-    "installedBadge": "Programėlė įdiegta"
+    "iosHint": "iPhone / iPad: paspauskite Bendrinti (⬆) → „Pridėti prie pradinio ekrano“.",
+    "installedBadge": "Programėlė įdiegta",
+    "androidHint": "Android / Chrome: paspauskite meniu (⋮) → „Įdiegti programėlę“ arba „Pridėti prie pagrindinio ekrano“.",
+    "desktopHint": "Kompiuteryje: paspauskite diegimo piktogramą adreso juostoje arba naršyklės meniu → „Įdiegti programėlę“.",
+    "addIconFooter": "Pridėti programėlės piktogramą į ekraną"
   }
 }

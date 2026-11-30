@@ -317,22 +317,25 @@ export function renderLayout({
     ${bodyHtml}
   </main>
 
-  <footer class="site-footer">
-    <div class="container">
-      <div id="pwa-install-card" class="pwa-install-card" hidden>
-        <div class="pwa-install-card__body">
-          <img src="/assets/icon-192.png" alt="" width="40" height="40" class="pwa-install-card__icon" aria-hidden="true">
-          <div>
-            <strong class="pwa-install-card__title">${escapeHtml(t(lang, 'pwa.installBannerTitle'))}</strong>
-            <p class="pwa-install-card__sub">${escapeHtml(t(lang, 'pwa.installBannerSub'))}</p>
-            <p id="pwa-ios-hint" class="pwa-install-card__ios" hidden>${escapeHtml(t(lang, 'pwa.iosHint'))}</p>
-          </div>
-        </div>
-        <div class="pwa-install-card__actions">
-          <button type="button" id="pwa-install-btn" class="btn btn--primary btn--sm" data-installed-label="${escapeHtml(t(lang, 'pwa.installedBadge'))}" hidden>${escapeHtml(t(lang, 'pwa.installBtn'))}</button>
-          <button type="button" id="pwa-install-close" class="btn btn--ghost btn--sm" aria-label="${escapeHtml(t(lang, 'common.close'))}">×</button>
+  <aside id="pwa-install-card" class="pwa-install-card" role="region" aria-label="${escapeHtml(t(lang, 'pwa.installBannerTitle'))}" hidden>
+    <div class="pwa-install-card__row">
+      <div class="pwa-install-card__body">
+        <img src="/assets/icon-192.png" alt="" width="36" height="36" class="pwa-install-card__icon" aria-hidden="true">
+        <div class="pwa-install-card__copy">
+          <strong class="pwa-install-card__title">${escapeHtml(t(lang, 'pwa.installBannerTitle'))}</strong>
+          <p class="pwa-install-card__sub">${escapeHtml(t(lang, 'pwa.installBannerSub'))}</p>
         </div>
       </div>
+      <div class="pwa-install-card__actions">
+        <button type="button" id="pwa-install-btn" class="btn btn--primary btn--sm" data-installed-label="${escapeHtml(t(lang, 'pwa.installedBadge'))}">${escapeHtml(t(lang, 'pwa.installBtn'))}</button>
+        <button type="button" id="pwa-install-close" class="btn btn--ghost btn--sm" aria-label="${escapeHtml(t(lang, 'common.close'))}">×</button>
+      </div>
+    </div>
+    <p id="pwa-install-hint" class="pwa-install-card__hint" data-ios-hint="${escapeHtml(t(lang, 'pwa.iosHint'))}" data-android-hint="${escapeHtml(t(lang, 'pwa.androidHint'))}" data-desktop-hint="${escapeHtml(t(lang, 'pwa.desktopHint'))}" hidden>${escapeHtml(t(lang, 'pwa.iosHint'))}</p>
+  </aside>
+
+  <footer class="site-footer">
+    <div class="container">
       <div class="site-footer__directory">
         <div>
           <h3>${escapeHtml(t(lang, 'footer.colPassengers'))}</h3>
@@ -386,6 +389,7 @@ export function renderLayout({
           <p>${escapeHtml(t(lang, 'footer.openDataAttribution'))}</p>
           <p>${escapeHtml(t(lang, 'footer.accessibilityNote'))}</p>
           <p>${escapeHtml(t(lang, 'footer.copyright', { year }))}</p>
+          <p class="site-footer__pwa"><button type="button" id="pwa-reopen-btn" class="btn btn--secondary btn--sm pwa-reopen-btn">${escapeHtml(t(lang, 'pwa.addIconFooter'))}</button></p>
         </div>
       </div>
     </div>

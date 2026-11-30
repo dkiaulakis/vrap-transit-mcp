@@ -2188,82 +2188,157 @@
     });
   }
 
-  // 15. PWA Service Worker registration & non-intrusive install CTA
+  // 15. PWA Service Worker registration & cross-device install CTA
   if ('serviceWorker' in navigator && window.isSecureContext) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
-    });
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
   }
 
   const installCard = document.getElementById('pwa-install-card');
   const installBtn = document.getElementById('pwa-install-btn');
   const installCloseBtn = document.getElementById('pwa-install-close');
-  const iosHintEl = document.getElementById('pwa-ios-hint');
+  const installHintEl = document.getElementById('pwa-install-hint');
+  const reopenBtn = document.getElementById('pwa-reopen-btn');
+
   if (installCard) {
-    const pwaDismissStorage = 'vrap_pwa_install_dismissed';
+    const pwaDismissStorageAt = 'vrap_pwa_install_dismissed_at';
+    const pwaLegacyDismissStorage = 'vrap_pwa_install_dismissed';
+    const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
+    const ua = navigator.userAgent || '';
+
     const isStandalone =
       (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
       window.navigator.standalone === true;
+    const isIos =
+      (/iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints || 0) > 1)) &&
+      !window.MSStream;
+    const isAndroid = /android/i.test(ua);
+    const isCoarsePointer = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const isMobileOrTablet = isIos || isAndroid || isCoarsePointer;
+
     let isDismissed = false;
     try {
-      isDismissed = localStorage.getItem(pwaDismissStorage) === '1';
+      const legacyVal = localStorage.getItem(pwaLegacyDismissStorage);
+      if (legacyVal === '1') {
+        localStorage.removeItem(pwaLegacyDismissStorage);
+        if (!localStorage.getItem(pwaDismissStorageAt)) {
+          localStorage.setItem(pwaDismissStorageAt, String(Date.now()));
+        }
+      }
+      const dismissedAt = Number(localStorage.getItem(pwaDismissStorageAt) || '0');
+      if (Number.isFinite(dismissedAt) && dismissedAt > 0) {
+        if (Date.now() - dismissedAt < FOURTEEN_DAYS_MS) {
+          isDismissed = true;
+        } else {
+          localStorage.removeItem(pwaDismissStorageAt);
+        }
+      }
     } catch {
       isDismissed = false;
     }
 
+    function pickOsHintText() {
+      if (!installHintEl) return '';
+      if (isIos) return installHintEl.dataset.iosHint || installHintEl.textContent || '';
+      if (isAndroid) return installHintEl.dataset.androidHint || installHintEl.textContent || '';
+      return installHintEl.dataset.desktopHint || installHintEl.dataset.androidHint || installHintEl.textContent || '';
+    }
+
     let deferredInstallPrompt = null;
-    if (!isStandalone && !isDismissed) {
+
+    if (isStandalone) {
+      installCard.hidden = true;
+      if (reopenBtn) reopenBtn.hidden = true;
+    } else {
+      if (reopenBtn) reopenBtn.hidden = false;
+
       window.addEventListener('beforeinstallprompt', (ev) => {
         ev.preventDefault();
         deferredInstallPrompt = ev;
-        installCard.hidden = false;
-        if (installBtn) installBtn.hidden = false;
-        if (iosHintEl) iosHintEl.hidden = true;
+        if (installBtn) {
+          installBtn.disabled = false;
+          installBtn.hidden = false;
+        }
+        if (installHintEl) installHintEl.hidden = true;
+        if (!isDismissed) {
+          installCard.hidden = false;
+        }
       });
 
-      const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '') && !window.MSStream;
-      const isSafari = /safari/i.test(navigator.userAgent || '') && !/crios|fxios|edgios/i.test(navigator.userAgent || '');
-      if (isIos && isSafari) {
+      // Phone / tablet (iOS Safari/Chrome, Android Custom Tabs/Firefox, first-visit Chrome before engagement):
+      // visibly offer saving the app icon without waiting on beforeinstallprompt.
+      if (!isDismissed && isMobileOrTablet) {
         installCard.hidden = false;
-        if (iosHintEl) iosHintEl.hidden = false;
+        if (installBtn) installBtn.hidden = false;
       }
     }
 
-    if (installBtn) {
-      installBtn.addEventListener('click', async () => {
-        if (!deferredInstallPrompt) return;
-        installBtn.disabled = true;
+    async function triggerNativeOrHint(forceExpandHint) {
+      if (deferredInstallPrompt) {
+        if (installBtn) installBtn.disabled = true;
         try {
           deferredInstallPrompt.prompt();
           const choice = await deferredInstallPrompt.userChoice;
           if (choice?.outcome === 'accepted') {
-            installBtn.textContent = installBtn.dataset.installedLabel || installBtn.textContent;
+            if (installBtn) {
+              installBtn.textContent = installBtn.dataset.installedLabel || installBtn.textContent;
+            }
+            if (installHintEl) installHintEl.hidden = true;
             setTimeout(() => {
               installCard.hidden = true;
+              if (reopenBtn) reopenBtn.hidden = true;
             }, 1200);
-          } else {
+          } else if (installBtn) {
             installBtn.disabled = false;
           }
         } catch {
-          installBtn.disabled = false;
+          if (installBtn) installBtn.disabled = false;
         }
         deferredInstallPrompt = null;
+        return;
+      }
+
+      if (installHintEl) {
+        const nextHidden = forceExpandHint ? false : !installHintEl.hidden;
+        installHintEl.textContent = pickOsHintText();
+        installHintEl.hidden = nextHidden;
+      }
+    }
+
+    if (installBtn) {
+      installBtn.addEventListener('click', () => {
+        triggerNativeOrHint(false);
       });
     }
 
     if (installCloseBtn) {
       installCloseBtn.addEventListener('click', () => {
         installCard.hidden = true;
+        isDismissed = true;
         try {
-          localStorage.setItem(pwaDismissStorage, '1');
+          localStorage.setItem(pwaDismissStorageAt, String(Date.now()));
         } catch {
           // ignore
         }
       });
     }
 
+    if (reopenBtn) {
+      reopenBtn.addEventListener('click', () => {
+        isDismissed = false;
+        try {
+          localStorage.removeItem(pwaDismissStorageAt);
+        } catch {
+          // ignore
+        }
+        installCard.hidden = false;
+        if (installBtn) installBtn.hidden = false;
+        triggerNativeOrHint(true);
+      });
+    }
+
     window.addEventListener('appinstalled', () => {
       installCard.hidden = true;
+      if (reopenBtn) reopenBtn.hidden = true;
       deferredInstallPrompt = null;
     });
   }

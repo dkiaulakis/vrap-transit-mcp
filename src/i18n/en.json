@@ -458,7 +458,10 @@
     "installBtn": "Install app",
     "installBannerTitle": "Use VRAP as a mobile app",
     "installBannerSub": "Fast launch from your home screen with full-screen navigation.",
-    "iosHint": "iPhone / Safari: tap Share → Add to Home Screen.",
-    "installedBadge": "App installed"
+    "iosHint": "iPhone / iPad: tap Share (⬆) → Add to Home Screen.",
+    "installedBadge": "App installed",
+    "androidHint": "Android / Chrome: tap menu (⋮) → Install app or Add to Home screen.",
+    "desktopHint": "Desktop: click the Install icon in the address bar or browser menu → Install app.",
+    "addIconFooter": "Add app icon to phone or desktop"
   }
 }

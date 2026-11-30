@@ -458,7 +458,10 @@
     "installBtn": "Instalar app",
     "installBannerTitle": "Usa VRAP como aplicación móvil",
     "installBannerSub": "Acceso rápido desde la pantalla de inicio a pantalla completa.",
-    "iosHint": "iPhone / Safari: pulsa Compartir → «Añadir a pantalla de inicio».",
-    "installedBadge": "App instalada"
+    "iosHint": "iPhone / iPad: pulsa Compartir (⬆) → Añadir a pantalla de inicio.",
+    "installedBadge": "App instalada",
+    "androidHint": "Android / Chrome: abre el menú (⋮) → Instalar aplicación o Añadir a pantalla de inicio.",
+    "desktopHint": "Escritorio: haz clic en el icono Instalar de la barra de direcciones o menú → Instalar aplicación.",
+    "addIconFooter": "Añadir icono de la app a la pantalla"
   }
 }

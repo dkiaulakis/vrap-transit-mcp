@@ -458,7 +458,10 @@
     "installBtn": "App installieren",
     "installBannerTitle": "VRAP als mobile App nutzen",
     "installBannerSub": "Direkt vom Startbildschirm ohne Browser-Leiste starten.",
-    "iosHint": "iPhone / Safari: Teilen antippen → „Zum Home-Bildschirm“.",
-    "installedBadge": "App installiert"
+    "iosHint": "iPhone / iPad: auf Teilen (⬆) → Zum Home-Bildschirm tippen.",
+    "installedBadge": "App installiert",
+    "androidHint": "Android / Chrome: Menü (⋮) → App installieren oder Zum Startbildschirm hinzufügen.",
+    "desktopHint": "Desktop: auf das Installieren-Symbol in der Adressleiste oder im Menü → App installieren klicken.",
+    "addIconFooter": "App-Symbol auf den Startbildschirm legen"
   }
 }

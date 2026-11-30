@@ -185,6 +185,94 @@ test('Android Chrome mobile UX: planner form above the fold, walkRadiusM control
     assert.ok(metrics.fromBottom <= metrics.vh, `${phone.name}: #from-input below fold (${metrics.fromBottom} > ${metrics.vh})`);
     assert.equal(metrics.hasWalkSelect, true, `${phone.name}: missing #walk-radius-select`);
     assert.equal(metrics.manifestHref, '/manifest.webmanifest?lang=lt');
+
+    // Visible PWA floating install card above bottom nav without covering #from-input
+    const pwaState = await page.evaluate(() => {
+      const card = document.getElementById('pwa-install-card');
+      const btn = document.getElementById('pwa-install-btn');
+      const nav = document.querySelector('.mobile-bottom-nav');
+      const from = document.getElementById('from-input');
+      const cRect = card ? card.getBoundingClientRect() : null;
+      const nRect = nav ? nav.getBoundingClientRect() : null;
+      const fRect = from ? from.getBoundingClientRect() : null;
+      return {
+        cardHidden: card ? card.hidden : true,
+        btnHidden: btn ? btn.hidden : true,
+        cardHeight: cRect ? Math.round(cRect.height) : 0,
+        cardTop: cRect ? Math.round(cRect.top) : 0,
+        cardBottom: cRect ? Math.round(cRect.bottom) : 0,
+        navTop: nRect ? Math.round(nRect.top) : 9999,
+        fromBottom: fRect ? Math.round(fRect.bottom) : 0,
+      };
+    });
+    assert.equal(pwaState.cardHidden, false, `${phone.name}: floating PWA install bar must be visible on first phone visit`);
+    assert.equal(pwaState.btnHidden, false, `${phone.name}: install CTA button must be visible`);
+    assert.ok(pwaState.cardBottom <= pwaState.navTop + 2, `${phone.name}: PWA bar (${pwaState.cardBottom}) overlaps bottom nav (${pwaState.navTop})`);
+    assert.ok(pwaState.cardTop >= pwaState.fromBottom, `${phone.name}: PWA bar top (${pwaState.cardTop}) overlaps #from-input bottom (${pwaState.fromBottom})`);
+
+    await page.click('#pwa-install-btn');
+    const androidHint = await page.evaluate(() => ({
+      hidden: document.getElementById('pwa-install-hint')?.hidden,
+      text: document.getElementById('pwa-install-hint')?.textContent || '',
+    }));
+    assert.equal(androidHint.hidden, false, `${phone.name}: clicking install without prompt must show Android hint`);
+    assert.match(androidHint.text, /Android \/ Chrome/i);
+
+    await page.click('#pwa-install-close');
+    const dismissed = await page.evaluate(() => document.getElementById('pwa-install-card')?.hidden);
+    assert.equal(dismissed, true, `${phone.name}: close button dismisses bar`);
+
+    await page.click('#pwa-reopen-btn');
+    const reopened = await page.evaluate(() => ({
+      cardHidden: document.getElementById('pwa-install-card')?.hidden,
+      hintHidden: document.getElementById('pwa-install-hint')?.hidden,
+    }));
+    assert.equal(reopened.cardHidden, false, `${phone.name}: footer reopen button brings install bar back`);
+    assert.equal(reopened.hintHidden, false);
+
+    // Synthetic beforeinstallprompt must invoke .prompt() when clicking #pwa-install-btn
+    const promptCalled = await page.evaluate(async () => {
+      let called = false;
+      const ev = new Event('beforeinstallprompt', { cancelable: true });
+      ev.prompt = () => {
+        called = true;
+      };
+      ev.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(ev);
+      document.getElementById('pwa-install-btn')?.click();
+      await new Promise((r) => setTimeout(r, 20));
+      return called;
+    });
+    assert.equal(promptCalled, true, `${phone.name}: beforeinstallprompt must wire 1-tap .prompt()`);
+    await ctx.close();
+  }
+
+  // Verify iOS Safari and iOS Chrome both surface Share -> Add to Home Screen prompt on iPhone
+  const iosAgents = [
+    {
+      label: 'iPhone Safari',
+      ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+    },
+    {
+      label: 'iPhone Chrome (CriOS)',
+      ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/130.0.6723.90 Mobile/15E148 Safari/604.1',
+    },
+  ];
+  for (const ios of iosAgents) {
+    const ctx = await browser.newContext({
+      userAgent: ios.ua,
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await ctx.newPage();
+    await page.goto(`${srv.baseUrl}/en/`, { waitUntil: 'networkidle' });
+    const cardVisible = await page.evaluate(() => document.getElementById('pwa-install-card')?.hidden === false);
+    assert.equal(cardVisible, true, `${ios.label}: PWA install card must be visible on iOS`);
+    await page.click('#pwa-install-btn');
+    const hintText = await page.evaluate(() => document.getElementById('pwa-install-hint')?.textContent || '');
+    assert.match(hintText, /iPhone \/ iPad.*Add to Home Screen/i, `${ios.label}: expected iOS home-screen instructions`);
     await ctx.close();
   }
 });

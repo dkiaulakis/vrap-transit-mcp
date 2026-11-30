@@ -1318,7 +1318,7 @@ test('PWA manifest, service worker, offline shell, localized EN footer, walkRadi
   assert.equal(assetLinksRes.status, 200);
   assert.ok(Array.isArray(await assetLinksRes.json()));
 
-  // 4. EN footer is localized (no leftover Lithuanian strings in /en/ footer)
+  // 4. EN footer is localized (no leftover Lithuanian strings in /en/ footer), and floating PWA install bar sits outside <footer>
   const enHtml = await (await fetch(`${srv.baseUrl}/en/`)).text();
   assert.ok(enHtml.includes('href="/manifest.webmanifest?lang=en"'));
   assert.ok(enHtml.includes('apple-touch-icon'));
@@ -1326,6 +1326,15 @@ test('PWA manifest, service worker, offline shell, localized EN footer, walkRadi
     assert.ok(!enHtml.includes(leakedLt), `EN footer leaked untranslated Lithuanian string: ${leakedLt}`);
   }
   assert.ok(enHtml.includes('Monthly passes'));
+  assert.ok(enHtml.includes('id="pwa-reopen-btn"'));
+  assert.ok(enHtml.includes('Add app icon to phone or desktop'));
+  assert.ok(enHtml.includes('data-ios-hint="'));
+  assert.ok(enHtml.includes('data-android-hint="'));
+  assert.ok(enHtml.includes('data-desktop-hint="'));
+  const mainCloseIdx = enHtml.indexOf('</main>');
+  const pwaCardIdx = enHtml.indexOf('id="pwa-install-card"');
+  const footerOpenIdx = enHtml.indexOf('<footer class="site-footer"');
+  assert.ok(mainCloseIdx > 0 && pwaCardIdx > mainCloseIdx && footerOpenIdx > pwaCardIdx, 'PWA install bar must live right after </main> before <footer>');
 
   // 5. Planner SSR renders walkRadiusM control, nearby-stops panel, map focus controls, and stop focus buttons
   const planHtml = await (

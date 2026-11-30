@@ -458,7 +458,10 @@
     "installBtn": "Installa app",
     "installBannerTitle": "Usa VRAP come app mobile",
     "installBannerSub": "Avvio rapido dalla schermata home a schermo intero.",
-    "iosHint": "iPhone / Safari: tocca Condividi → «Aggiungi alla schermata Home».",
-    "installedBadge": "App installata"
+    "iosHint": "iPhone / iPad: tocca Condividi (⬆) → Aggiungi alla schermata Home.",
+    "installedBadge": "App installata",
+    "androidHint": "Android / Chrome: tocca menu (⋮) → Installa app o Aggiungi a schermata Home.",
+    "desktopHint": "Desktop: clicca l’icona Installa nella barra degli indirizzi o nel menu → Installa app.",
+    "addIconFooter": "Aggiungi icona app alla schermata"
   }
 }
