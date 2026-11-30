@@ -131,14 +131,16 @@ function seedTransitDb() {
   insertST.run('T122_1430', 14 * 3600 + 3300, 14 * 3600 + 3300, 'ANT_1', 3);
   insertST.run('T122_1430', 14 * 3600 + 3900, 14 * 3600 + 3900, 'STO_1', 4);
 
-  // Announcements: one active matching route 122, one inactive, one active for unrelated route
+  // Announcements: one active matching route 122, same-corridor alerts for 174 & single-trip Reisas, one inactive, one active for unrelated route
   const insertAnn = db.prepare(`
-    INSERT INTO announcements (slug, published_at, updated_at, title_lt, summary_lt, body_html_lt, severity, affected_routes_json, is_active)
-    VALUES (?, '2026-11-20', '2026-11-20', ?, ?, '<p>Info</p>', 'disruption', ?, ?)
+    INSERT INTO announcements (slug, published_at, updated_at, title_lt, summary_lt, body_html_lt, severity, affected_routes_json, affected_corridor, is_active)
+    VALUES (?, '2026-11-20', '2026-11-20', ?, ?, '<p>Info</p>', ?, ?, ?, ?)
   `);
-  insertAnn.run('ann-122', '122 maršruto pakeitimai', 'Remontas', '["122"]', 1);
-  insertAnn.run('ann-122-old', 'Senas pranešimas', 'Neaktualus', '["122"]', 0);
-  insertAnn.run('ann-999', '999 maršrutas', 'Kitas', '["999"]', 1);
+  insertAnn.run('ann-122', '122 maršruto pakeitimai', 'Remontas', 'disruption', '["122"]', 'nemencines-kryptis', 1);
+  insertAnn.run('ann-174-same-corridor', 'KEIČIASI 174 MARŠRUTO TVARKARAŠTIS', '174 maršrutas', 'schedule_change', '["174"]', 'nemencines-kryptis', 1);
+  insertAnn.run('ann-single-trip-pailge', 'Reisas, anksčiau išvykdavęs iš Nemenčinės 06:35 val., bus sutrumpintas iki Pailgės st.', '', 'schedule_change', '[]', 'nemencines-kryptis', 1);
+  insertAnn.run('ann-122-old', 'Senas pranešimas', 'Neaktualus', 'disruption', '["122"]', 'nemencines-kryptis', 0);
+  insertAnn.run('ann-999', '999 maršrutas', 'Kitas', 'disruption', '["999"]', null, 1);
 
   // Timetable override: active for 122 on workday
   db.prepare(`

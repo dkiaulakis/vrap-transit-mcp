@@ -1603,7 +1603,9 @@
           `inline-alert-chip inline-alert-chip--${a.severity || 'info'}`,
           `${tr('inlineAlertTitle', 'Notice')}: ${a.translations?.[lang]?.title || a.titleLt}`,
         );
-        chip.href = `/${encodeURIComponent(lang)}/alerts`;
+        chip.href = a.slug
+          ? `/${encodeURIComponent(lang)}/alerts#alert-${encodeURIComponent(a.slug)}`
+          : `/${encodeURIComponent(lang)}/alerts`;
         alertBox.appendChild(chip);
       });
       (itin.overrides || []).forEach((o) => {

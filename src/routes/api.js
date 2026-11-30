@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getEmergencyStatus } from '../services/emergencyService.js';
 import { searchPlaces, liveRcFallback } from '../services/addressService.js';
 import { planJourney, activeServiceIdsForDate, addDaysIso } from '../services/plannerEngine.js';
+import { matchRouteAnnouncements } from '../services/announcementMatcher.js';
 import { createLostFoundTicket, getLostFoundTicket } from '../services/lostFoundService.js';
 import { formatSecToHm, getVilniusNow, haversineKm, naturalRouteSort, normalizeText } from '../utils/normalize.js';
 import { generateQrSvg } from '../views/qr.js';
@@ -238,25 +239,19 @@ export function getRouteDetailData(db, routeIdOrShort) {
 
   const activeAnns = isCityRoute
     ? []
-    : db
-        .prepare(
-          `SELECT id, slug, published_at, updated_at, title_lt, summary_lt, body_html_lt,
-                  severity, affected_routes_json, affected_corridor, is_active, effective_from,
-                  effective_until, source_url, translations_json
-           FROM announcements
-           WHERE is_active = 1
-           ORDER BY published_at DESC`,
-        )
-        .all()
-        .filter((a) => {
-          if (route.corridor_slug && a.affected_corridor === route.corridor_slug) return true;
-          try {
-            const list = JSON.parse(a.affected_routes_json || '[]').map((x) => String(x).toUpperCase());
-            return list.includes(shortHint.toUpperCase()) || list.includes(route.route_id.toUpperCase());
-          } catch {
-            return false;
-          }
-        });
+    : matchRouteAnnouncements(
+        route,
+        db
+          .prepare(
+            `SELECT id, slug, published_at, updated_at, title_lt, summary_lt, body_html_lt,
+                    severity, affected_routes_json, affected_corridor, is_active, effective_from,
+                    effective_until, source_url, translations_json
+             FROM announcements
+             WHERE is_active = 1
+             ORDER BY published_at DESC`,
+          )
+          .all(),
+      );
 
   return {
     route,

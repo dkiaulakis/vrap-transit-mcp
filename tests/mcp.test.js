@@ -92,10 +92,13 @@ function seedMcpTestDb(db) {
     VALUES ('kontaktai', 'contacts', 'Kontaktai', 'VRAP kontaktai', '<p>Švenčionių g. 112</p>', 'Švenčionių g. 112', '2026-01-01T00:00:00Z')
   `).run();
 
-  db.prepare(`
+  const insertMcpAnn = db.prepare(`
     INSERT INTO announcements (slug, published_at, updated_at, title_lt, summary_lt, body_html_lt, severity, affected_routes_json, affected_corridor, is_active)
-    VALUES ('test-info', '2026-03-01T10:00:00Z', '2026-03-01T10:00:00Z', 'Tvarkaraščio informacija', 'Maršrutas 144 važiuoja įprastai', '<p>Įprastas grafikas</p>', 'info', '["144"]', 'nemencines-kryptis', 1)
-  `).run();
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+  `);
+  insertMcpAnn.run('test-info', '2026-03-01T10:00:00Z', '2026-03-01T10:00:00Z', 'Tvarkaraščio informacija', 'Maršrutas 144 važiuoja įprastai', '<p>Įprastas grafikas</p>', 'info', '["144"]', 'nemencines-kryptis');
+  insertMcpAnn.run('test-174-leaked', '2026-03-02T10:00:00Z', '2026-03-02T10:00:00Z', 'KEIČIASI 174 MARŠRUTO TVARKARAŠTIS', '174 tvarkaraštis', '<p>174</p>', 'schedule_change', '["174"]', 'nemencines-kryptis');
+  insertMcpAnn.run('test-nemencine-corridor-disruption', '2026-03-03T10:00:00Z', '2026-03-03T10:00:00Z', 'DĖL GALIMŲ NEMENČINĖS KRYPTIES AUTOBUSŲ VĖLAVIMŲ', 'Kelio darbai visų Nemenčinės krypties maršrutų reisams', '<p>Vėlavimai</p>', 'disruption', '[]', 'nemencines-kryptis');
 
   db.prepare(`
     INSERT INTO data_contradictions (id, category, title, vrap_lt_evidence, gtfs_evidence, decision_taken, resolution_status, detected_at)
@@ -252,6 +255,8 @@ test('MCP HTTP: lists 15 tools, 6 resources, 4 prompts, and runs public read too
     const routeData = JSON.parse(routeRes.content[0].text);
     assert.equal(routeData.ok, true);
     assert.equal(routeData.directions[0].stops.length, 2);
+    const annSlugs = routeData.activeAnnouncements.map((a) => a.slug).sort();
+    assert.deepEqual(annSlugs, ['test-info', 'test-nemencine-corridor-disruption']);
 
     const pageRes = await client.callTool({ name: 'get_legacy_page', arguments: { slug: 'kontaktai' } });
     const pageData = JSON.parse(pageRes.content[0].text);

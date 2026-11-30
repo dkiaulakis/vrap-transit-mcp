@@ -7,6 +7,7 @@ import {
   haversineKm,
   getVilniusNow
 } from '../utils/normalize.js';
+import { matchRouteAnnouncements } from './announcementMatcher.js';
 
 const WALK_SPEED_M_PER_MIN = 75; // 4.5 km/h
 const MIN_RC_WALK_MIN = 2;
@@ -1425,13 +1426,7 @@ function loadActiveOverrides(db, dayType) {
 }
 
 function matchLegAnnouncements(legRow, activeAnnouncements) {
-  return activeAnnouncements.filter((ann) => {
-    const routeHit =
-      ann.affectedRoutes.includes(legRow.route_short_name) ||
-      ann.affectedRoutes.includes(legRow.route_id);
-    const corridorHit = Boolean(legRow.corridor_slug && ann.affectedCorridor === legRow.corridor_slug);
-    return routeHit || corridorHit;
-  });
+  return matchRouteAnnouncements(legRow, activeAnnouncements);
 }
 
 function matchLegOverrides(legRow, tripStops, activeOverrides) {

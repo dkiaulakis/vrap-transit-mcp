@@ -1359,3 +1359,71 @@ test('PWA manifest, service worker, offline shell, localized EN footer, walkRadi
     assert.ok(/application\/(ld\+)?json|src="\/js\/app\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script: ${m[1]}`);
   }
 });
+
+test('Route detail and planner never leak unrelated route 174 or single-trip notices across the same corridor, and inline chips deep-link', async (t) => {
+  const db = createSeededDb();
+  const ins = db.prepare(`
+    INSERT INTO announcements (
+      wp_post_id, slug, published_at, updated_at, title_lt, summary_lt, body_html_lt,
+      severity, affected_routes_json, affected_corridor, is_active, effective_from,
+      effective_until, source_url, translations_json, created_by
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, '2026-01-01', NULL, ?, '{}', 'test')
+  `);
+  ins.run(
+    9101,
+    'keiciasi-174-marsruto-tvarkarastis',
+    '2026-11-25T10:00:00Z',
+    '2026-11-25T10:00:00Z',
+    'KEIČIASI 174 MARŠRUTO TVARKARAŠTIS',
+    '174 tvarkaraštis',
+    '<p>174</p>',
+    'schedule_change',
+    '["174"]',
+    'nemencines-kryptis',
+    'https://www.vrap.lt/174',
+  );
+  ins.run(
+    9102,
+    'reisas-pailge',
+    '2026-11-24T10:00:00Z',
+    '2026-11-24T10:00:00Z',
+    'Reisas, anksčiau išvykdavęs iš Nemenčinės 06:35 val., bus sutrumpintas iki Pailgės st.',
+    '',
+    '',
+    'schedule_change',
+    '[]',
+    'nemencines-kryptis',
+    'https://www.vrap.lt/reisas',
+  );
+
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  const routeDetail = await (await fetch(`${srv.baseUrl}/api/routes/148`)).json();
+  assert.equal(routeDetail.ok, true);
+  assert.deepEqual(
+    routeDetail.announcements.map((a) => a.slug),
+    ['nemencine-roadwork'],
+  );
+
+  const planRes = await (await fetch(`${srv.baseUrl}/api/plan?from=stop:ST_VILNIUS&to=stop:ST_NEMENCINE&date=2026-11-24&timeHm=07:30`)).json();
+  assert.equal(planRes.ok, true);
+  assert.deepEqual(
+    planRes.itineraries[0].alerts.map((a) => a.slug),
+    ['nemencine-roadwork'],
+  );
+
+  const planHtml = await (await fetch(`${srv.baseUrl}/lt/?from=stop:ST_VILNIUS&to=stop:ST_NEMENCINE&date=2026-11-24&timeHm=07:30`)).text();
+  const mainStart = planHtml.indexOf('<main');
+  assert.ok(mainStart > 0);
+  const mainHtml = planHtml.slice(mainStart);
+  assert.ok(mainHtml.includes('/lt/alerts#alert-nemencine-roadwork'));
+  assert.ok(!mainHtml.includes('KEIČIASI 174 MARŠRUTO TVARKARAŠTIS'));
+  assert.ok(!mainHtml.includes('Pailgės st.'));
+});

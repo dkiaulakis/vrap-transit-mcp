@@ -9,6 +9,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { normalizeText, parseGtfsTimeSec, formatSecToHm, getVilniusNow } from '../utils/normalize.js';
 import { planJourney, activeServiceIdsForDate, addDaysIso } from '../services/plannerEngine.js';
+import { matchRouteAnnouncements } from '../services/announcementMatcher.js';
 import { searchPlaces, liveRcFallback, buildSafeFtsQuery } from '../services/addressService.js';
 import { getEmergencyStatus, setEmergencyMode, assertWritable } from '../services/emergencyService.js';
 import { getContactAvailability } from '../services/lostFoundService.js';
@@ -430,18 +431,17 @@ function getRouteDetailsData(db, routeId) {
     }
   }
 
-  const announcements = db
-    .prepare(`
-      SELECT slug, title_lt, summary_lt, severity, affected_routes_json, effective_from, effective_until, published_at
-      FROM announcements
-      WHERE is_active = 1
-      ORDER BY published_at DESC
-    `)
-    .all()
-    .filter((a) => {
-      const routesList = safeJsonParse(a.affected_routes_json, []);
-      return routesList.includes(route.route_short_name) || a.affected_corridor === route.corridor_slug;
-    });
+  const announcements = matchRouteAnnouncements(
+    route,
+    db
+      .prepare(`
+        SELECT slug, title_lt, summary_lt, severity, affected_routes_json, affected_corridor, effective_from, effective_until, published_at
+        FROM announcements
+        WHERE is_active = 1
+        ORDER BY published_at DESC
+      `)
+      .all(),
+  );
 
   const overrides = db
     .prepare(`

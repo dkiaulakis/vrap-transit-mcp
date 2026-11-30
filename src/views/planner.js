@@ -83,7 +83,7 @@ function renderItineraryCard(lang, itin, index) {
           ${(itin.alerts || [])
             .map(
               (a) =>
-                `<a class="inline-alert-chip inline-alert-chip--${escapeHtml(a.severity || 'info')}" href="/${escapeHtml(lang)}/alerts">${escapeHtml(t(lang, 'planner.inlineAlertTitle'))}: ${escapeHtml((a.translations?.[lang]?.title) || a.titleLt)}</a>`,
+                `<a class="inline-alert-chip inline-alert-chip--${escapeHtml(a.severity || 'info')}" href="/${escapeHtml(lang)}/alerts#alert-${escapeHtml(a.slug)}">${escapeHtml(t(lang, 'planner.inlineAlertTitle'))}: ${escapeHtml((a.translations?.[lang]?.title) || a.titleLt)}</a>`,
             )
             .join('')}
           ${(itin.overrides || [])
