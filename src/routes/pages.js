@@ -339,13 +339,17 @@ ${contradictionLines}
       scope: '/',
       display: 'standalone',
       display_override: ['standalone', 'minimal-ui'],
-      orientation: 'portrait-primary',
+      orientation: 'any',
       theme_color: '#0E4D44',
       background_color: '#F4F8F7',
       icons: [
         { src: '/assets/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
         { src: '/assets/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
         { src: '/assets/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
+      screenshots: [
+        { src: '/assets/screenshot-mobile.png', sizes: '375x812', type: 'image/png', form_factor: 'narrow', label: t(lang, 'nav.plan') },
+        { src: '/assets/screenshot-desktop.png', sizes: '1280x900', type: 'image/png', form_factor: 'wide', label: t(lang, 'meta.siteName') },
       ],
       shortcuts: [
         { name: t(lang, 'nav.plan'), short_name: t(lang, 'nav.plan'), url: `/${lang}/?source=pwa-shortcut` },

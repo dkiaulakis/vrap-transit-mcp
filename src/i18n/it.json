@@ -462,6 +462,7 @@
     "installedBadge": "App installata",
     "androidHint": "Android / Chrome: tocca menu (⋮) → Installa app o Aggiungi a schermata Home.",
     "desktopHint": "Desktop: clicca l’icona Installa nella barra degli indirizzi o nel menu → Installa app.",
+    "inAppHint": "Browser in-app: tocca menu (⋯ / ⋮) → Apri in Safari o Chrome, poi aggiungi l’icona alla schermata Home.",
     "addIconFooter": "Aggiungi icona app alla schermata"
   }
 }

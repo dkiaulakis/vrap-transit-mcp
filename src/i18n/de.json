@@ -462,6 +462,7 @@
     "installedBadge": "App installiert",
     "androidHint": "Android / Chrome: Menü (⋮) → App installieren oder Zum Startbildschirm hinzufügen.",
     "desktopHint": "Desktop: auf das Installieren-Symbol in der Adressleiste oder im Menü → App installieren klicken.",
+    "inAppHint": "In-App-Browser: Menü (⋯ / ⋮) → In Safari oder Chrome öffnen tippen, dann zum Startbildschirm hinzufügen.",
     "addIconFooter": "App-Symbol auf den Startbildschirm legen"
   }
 }

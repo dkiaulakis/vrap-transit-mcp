@@ -462,6 +462,7 @@
     "installedBadge": "App installed",
     "androidHint": "Android / Chrome: tap menu (⋮) → Install app or Add to Home screen.",
     "desktopHint": "Desktop: click the Install icon in the address bar or browser menu → Install app.",
+    "inAppHint": "In-app browser: tap menu (⋯ / ⋮) → Open in Safari or Chrome, then add the app icon to your home screen.",
     "addIconFooter": "Add app icon to phone or desktop"
   }
 }

@@ -462,6 +462,7 @@
     "installedBadge": "App instalada",
     "androidHint": "Android / Chrome: abre el menú (⋮) → Instalar aplicación o Añadir a pantalla de inicio.",
     "desktopHint": "Escritorio: haz clic en el icono Instalar de la barra de direcciones o menú → Instalar aplicación.",
+    "inAppHint": "Navegador integrado: pulsa menú (⋯ / ⋮) → Abrir en Safari o Chrome y luego añade el icono a la pantalla de inicio.",
     "addIconFooter": "Añadir icono de la app a la pantalla"
   }
 }

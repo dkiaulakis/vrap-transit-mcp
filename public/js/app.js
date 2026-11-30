@@ -2212,6 +2212,7 @@
       (/iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints || 0) > 1)) &&
       !window.MSStream;
     const isAndroid = /android/i.test(ua);
+    const isInApp = /FBAN|FBAV|FB_IAB|Instagram|Line|MicroMessenger|Telegram|TikTok|Snapchat/i.test(ua);
     const isCoarsePointer = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     const isMobileOrTablet = isIos || isAndroid || isCoarsePointer;
 
@@ -2238,6 +2239,7 @@
 
     function pickOsHintText() {
       if (!installHintEl) return '';
+      if (isInApp) return installHintEl.dataset.inappHint || installHintEl.textContent || '';
       if (isIos) return installHintEl.dataset.iosHint || installHintEl.textContent || '';
       if (isAndroid) return installHintEl.dataset.androidHint || installHintEl.textContent || '';
       return installHintEl.dataset.desktopHint || installHintEl.dataset.androidHint || installHintEl.textContent || '';

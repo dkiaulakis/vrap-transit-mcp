@@ -1288,12 +1288,20 @@ test('PWA manifest, service worker, offline shell, localized EN footer, walkRadi
   assert.match(manLtRes.headers.get('content-type') || '', /application\/manifest\+json/i);
   const manLt = await manLtRes.json();
   assert.equal(manLt.display, 'standalone');
+  assert.equal(manLt.orientation, 'any');
   assert.equal(manLt.start_url, '/lt/?source=pwa');
   assert.ok(Array.isArray(manLt.icons) && manLt.icons.length >= 3);
   assert.ok(manLt.icons.some((i) => i.sizes === '192x192' && i.src === '/assets/icon-192.png'));
   assert.ok(manLt.icons.some((i) => i.sizes === '512x512' && i.purpose === 'any'));
   assert.ok(manLt.icons.some((i) => i.sizes === '512x512' && i.purpose === 'maskable'));
   assert.ok(Array.isArray(manLt.shortcuts) && manLt.shortcuts.length >= 4);
+  assert.ok(Array.isArray(manLt.screenshots) && manLt.screenshots.length >= 2);
+  assert.ok(manLt.screenshots.some((s) => s.form_factor === 'narrow' && s.sizes === '375x812' && s.src === '/assets/screenshot-mobile.png'));
+  assert.ok(manLt.screenshots.some((s) => s.form_factor === 'wide' && s.sizes === '1280x900' && s.src === '/assets/screenshot-desktop.png'));
+  for (const shot of ['/assets/screenshot-mobile.png', '/assets/screenshot-desktop.png']) {
+    const shotRes = await fetch(`${srv.baseUrl}${shot}`);
+    assert.equal(shotRes.status, 200, `${shot} must be served for Richer Install UI`);
+  }
 
   const manEnRes = await fetch(`${srv.baseUrl}/manifest.webmanifest?lang=en`);
   assert.equal(manEnRes.status, 200);
@@ -1331,6 +1339,7 @@ test('PWA manifest, service worker, offline shell, localized EN footer, walkRadi
   assert.ok(enHtml.includes('data-ios-hint="'));
   assert.ok(enHtml.includes('data-android-hint="'));
   assert.ok(enHtml.includes('data-desktop-hint="'));
+  assert.ok(enHtml.includes('data-inapp-hint="'));
   const mainCloseIdx = enHtml.indexOf('</main>');
   const pwaCardIdx = enHtml.indexOf('id="pwa-install-card"');
   const footerOpenIdx = enHtml.indexOf('<footer class="site-footer"');

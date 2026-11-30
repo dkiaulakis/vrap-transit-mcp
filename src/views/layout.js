@@ -331,7 +331,7 @@ export function renderLayout({
         <button type="button" id="pwa-install-close" class="btn btn--ghost btn--sm" aria-label="${escapeHtml(t(lang, 'common.close'))}">×</button>
       </div>
     </div>
-    <p id="pwa-install-hint" class="pwa-install-card__hint" data-ios-hint="${escapeHtml(t(lang, 'pwa.iosHint'))}" data-android-hint="${escapeHtml(t(lang, 'pwa.androidHint'))}" data-desktop-hint="${escapeHtml(t(lang, 'pwa.desktopHint'))}" hidden>${escapeHtml(t(lang, 'pwa.iosHint'))}</p>
+    <p id="pwa-install-hint" class="pwa-install-card__hint" data-ios-hint="${escapeHtml(t(lang, 'pwa.iosHint'))}" data-android-hint="${escapeHtml(t(lang, 'pwa.androidHint'))}" data-desktop-hint="${escapeHtml(t(lang, 'pwa.desktopHint'))}" data-inapp-hint="${escapeHtml(t(lang, 'pwa.inAppHint'))}" hidden>${escapeHtml(t(lang, 'pwa.iosHint'))}</p>
   </aside>
 
   <footer class="site-footer">

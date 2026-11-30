@@ -462,6 +462,7 @@
     "installedBadge": "Aplikacja zainstalowana",
     "androidHint": "Android / Chrome: otwórz menu (⋮) → Zainstaluj aplikację lub Dodaj do ekranu głównego.",
     "desktopHint": "Komputer: kliknij ikonę instalacji w pasku adresu lub menu przeglądarki → Zainstaluj.",
+    "inAppHint": "Przeglądarka w aplikacji: otwórz menu (⋯ / ⋮) → Otwórz w Safari lub Chrome, a następnie dodaj ikonę do ekranu.",
     "addIconFooter": "Dodaj ikonę aplikacji na ekran"
   }
 }

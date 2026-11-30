@@ -275,4 +275,23 @@ test('Android Chrome mobile UX: planner form above the fold, walkRadiusM control
     assert.match(hintText, /iPhone \/ iPad.*Add to Home Screen/i, `${ios.label}: expected iOS home-screen instructions`);
     await ctx.close();
   }
+
+  // In-app browser (Instagram / Facebook / Telegram) must advise opening in Safari/Chrome first
+  {
+    const ctx = await browser.newContext({
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 320.0.0',
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await ctx.newPage();
+    await page.goto(`${srv.baseUrl}/en/`, { waitUntil: 'networkidle' });
+    const cardVisible = await page.evaluate(() => document.getElementById('pwa-install-card')?.hidden === false);
+    assert.equal(cardVisible, true, 'In-app browser must show PWA install card');
+    await page.click('#pwa-install-btn');
+    const hintText = await page.evaluate(() => document.getElementById('pwa-install-hint')?.textContent || '');
+    assert.match(hintText, /In-app browser|Open in Safari or Chrome/i);
+    await ctx.close();
+  }
 });

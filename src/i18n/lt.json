@@ -462,6 +462,7 @@
     "installedBadge": "Programėlė įdiegta",
     "androidHint": "Android / Chrome: paspauskite meniu (⋮) → „Įdiegti programėlę“ arba „Pridėti prie pagrindinio ekrano“.",
     "desktopHint": "Kompiuteryje: paspauskite diegimo piktogramą adreso juostoje arba naršyklės meniu → „Įdiegti programėlę“.",
+    "inAppHint": "Programėlės vidinė naršyklė: paspauskite meniu (⋯ / ⋮) → „Atidaryti Safari / Chrome“, tada pridėkite piktogramą į ekraną.",
     "addIconFooter": "Pridėti programėlės piktogramą į ekraną"
   }
 }
