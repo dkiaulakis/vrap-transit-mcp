@@ -34,6 +34,19 @@
     return str;
   }
 
+  function contrastTextForHex(hex) {
+    const m = String(hex || '')
+      .replace('#', '')
+      .match(/^([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+    if (!m) return '#FFFFFF';
+    const [r, g, b] = [1, 2, 3].map((i) => {
+      const c = Number.parseInt(m[i], 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return lum > 0.42 ? '#0F172A' : '#FFFFFF';
+  }
+
   // 1. Expandable / collapsible top announcement carousel
   const alertBar = document.getElementById('slim-top-alert');
   if (alertBar) {
@@ -257,13 +270,46 @@
         const btn = el('button', 'autocomplete-item');
         btn.type = 'button';
         btn.setAttribute('role', 'option');
-        btn.appendChild(el('span', '', place.label));
-        const kindLabel =
-          place.source === 'stop'
-            ? tr('stopTypeLabel', 'Stop')
-            : tr('addressTypeLabel', place.kind || 'Address');
+
+        const content = el('div', 'autocomplete-item__content');
+        content.appendChild(el('div', 'autocomplete-item__label', place.label));
+
+        const metaParts = [];
+        if (place.source === 'stop') {
+          if (Array.isArray(place.routes) && place.routes.length > 0) {
+            metaParts.push(`${tr('colRoutes', 'Routes')}: ${place.routes.slice(0, 6).join(', ')}`);
+          }
+          if (Number.isFinite(place.platformCount) && place.platformCount > 1) {
+            const pText = tr('platformsCount', '{count} platforms', { count: place.platformCount });
+            metaParts.push(place.spreadM > 150 ? `${pText} (${place.spreadM} m)` : pText);
+          } else if (place.subtitle && metaParts.length === 0) {
+            metaParts.push(place.subtitle);
+          }
+        } else {
+          if (place.subtitle || place.seniunija) {
+            metaParts.push(place.subtitle || place.seniunija);
+          }
+          if (Number.isFinite(place.nearestStopDistM)) {
+            metaParts.push(tr('nearestStopMeta', 'nearest stop {meters} m', { meters: place.nearestStopDistM }));
+          }
+        }
+        if (metaParts.length > 0) {
+          content.appendChild(el('div', 'autocomplete-item__meta', metaParts.join(' · ')));
+        }
+        btn.appendChild(content);
+
+        let kindLabel;
+        if (place.source === 'stop') {
+          kindLabel = tr('stopTypeLabel', 'Stop');
+        } else if (place.kind === 'settlement') {
+          kindLabel = tr('settlementTypeLabel', 'Settlement');
+        } else if (place.kind === 'street') {
+          kindLabel = tr('streetTypeLabel', 'Street');
+        } else {
+          kindLabel = tr('addressTypeLabel', place.kind || 'Address');
+        }
         btn.appendChild(el('span', 'autocomplete-kind', kindLabel));
-        btn.addEventListener('mousedown', (ev) => {
+        btn.addEventListener('pointerdown', (ev) => {
           ev.preventDefault();
           selectItem(place);
         });
@@ -375,7 +421,7 @@
       row.dataset.viaIndex = String(idx);
 
       const fg1 = el('div', 'field-group field-group--grow');
-      const lbl1 = el('label', 'field-label', `Via ${idx + 1}`);
+      const lbl1 = el('label', 'field-label', `${tr('viaLabel', 'Via')} ${idx + 1}`);
       lbl1.setAttribute('for', `via-input-${idx}`);
       const acWrap = el('div', 'autocomplete-wrap');
       const inp = el('input', 'input js-place-input');
@@ -406,7 +452,7 @@
 
       const rmBtn = el('button', 'btn btn--ghost btn--icon js-remove-via', '×');
       rmBtn.type = 'button';
-      rmBtn.setAttribute('aria-label', 'Remove via stop');
+      rmBtn.setAttribute('aria-label', tr('removeVia', 'Remove via stop'));
 
       row.append(fg1, fg2, rmBtn);
       viaContainer.appendChild(row);
@@ -442,6 +488,10 @@
   let mapInstance = null;
   let mapAssetsLoaded = false;
   let activeMarkers = [];
+  let activeMarkerMeta = [];
+  let activeTempPopup = null;
+  let currentRenderedItineraryIdx = 0;
+  let currentMapState = { board: null, dest: null, nearby: [], routeBounds: null };
 
   function loadMapLibreAssets() {
     if (mapAssetsLoaded) return Promise.resolve();
@@ -462,17 +512,75 @@
     });
   }
 
+  function buildRadiusCircleGeoJson(lon, lat, radiusM) {
+    const numLon = Number(lon);
+    const numLat = Number(lat);
+    const rM = Number(radiusM);
+    if (!Number.isFinite(numLon) || !Number.isFinite(numLat) || !Number.isFinite(rM) || rM < 50) {
+      return { type: 'FeatureCollection', features: [] };
+    }
+    const R = 6371000;
+    const latRad = (numLat * Math.PI) / 180;
+    const lonRad = (numLon * Math.PI) / 180;
+    const d = rM / R;
+    const coords = [];
+    for (let i = 0; i <= 48; i += 1) {
+      const brg = (i / 48) * 2 * Math.PI;
+      const sinLat = Math.sin(latRad) * Math.cos(d) + Math.cos(latRad) * Math.sin(d) * Math.cos(brg);
+      const pLat = Math.asin(sinLat);
+      const pLon = lonRad + Math.atan2(Math.sin(brg) * Math.sin(d) * Math.cos(latRad), Math.cos(d) - Math.sin(latRad) * sinLat);
+      coords.push([(pLon * 180) / Math.PI, (pLat * 180) / Math.PI]);
+    }
+    return {
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', properties: { radiusM: rM }, geometry: { type: 'Polygon', coordinates: [coords] } }],
+    };
+  }
+
+  function buildMapExternalLinks(lat, lon) {
+    const numLat = Number(lat);
+    const numLon = Number(lon);
+    if (!Number.isFinite(numLat) || !Number.isFinite(numLon)) return null;
+    const box = el('div', 'map-popup__links');
+    box.appendChild(el('span', 'map-popup__coords tabular-nums', `${numLat.toFixed(5)}, ${numLon.toFixed(5)}`));
+    const gmLink = el('a', '', `${tr('openGoogleMaps', 'Google Maps')} ↗`);
+    gmLink.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${numLat.toFixed(6)},${numLon.toFixed(6)}`)}`;
+    gmLink.target = '_blank';
+    gmLink.rel = 'noopener noreferrer';
+    const osmLink = el('a', '', `${tr('openExternalMap', 'OSM')} ↗`);
+    osmLink.href = `https://www.openstreetmap.org/?mlat=${numLat.toFixed(6)}&mlon=${numLon.toFixed(6)}#map=17/${numLat.toFixed(6)}/${numLon.toFixed(6)}`;
+    osmLink.target = '_blank';
+    osmLink.rel = 'noopener noreferrer';
+    box.append(gmLink, osmLink);
+    return box;
+  }
+
+  function buildLabeledPinElement(shortLabel, titleText, variant = 'start') {
+    const pin = el('button', `map-label-pin map-label-pin--${variant}`);
+    pin.type = 'button';
+    pin.setAttribute('aria-label', titleText ? `${shortLabel}: ${titleText}` : shortLabel);
+    pin.appendChild(el('span', 'map-label-pin__tag', shortLabel));
+    if (titleText) {
+      const clipped = titleText.length > 22 ? `${titleText.slice(0, 21)}…` : titleText;
+      pin.appendChild(el('span', 'map-label-pin__name', clipped));
+    }
+    return pin;
+  }
+
   function buildStopPopupDom(s) {
     const wrap = el('div', 'map-popup');
     const titleRow = el('div', 'map-popup__title');
-    if (!s.isCurrent && s.url) {
-      const link = el('a', '', s.stop_name);
-      link.href = s.url;
+    const stopName = s.stop_name || s.stopName || '';
+    const stopId = s.stop_id || s.stopId;
+    const url = s.url || (stopId ? `/${encodeURIComponent(lang)}/stop/${encodeURIComponent(stopId)}` : '');
+    if (!s.isCurrent && !s.isSelected && url) {
+      const link = el('a', '', stopName);
+      link.href = url;
       titleRow.appendChild(link);
     } else {
-      titleRow.appendChild(el('strong', '', s.stop_name));
+      titleRow.appendChild(el('strong', '', stopName));
     }
-    if (s.isCurrent) {
+    if (s.isCurrent || s.isSelected) {
       titleRow.appendChild(document.createTextNode(' '));
       titleRow.appendChild(el('span', 'badge badge--direct', tr('currentStopBadge', 'Selected')));
     }
@@ -483,17 +591,37 @@
     if (Array.isArray(s.routes) && s.routes.length > 0) {
       wrap.appendChild(el('div', 'map-popup__routes', `${tr('colRoutes', 'Routes')}: ${s.routes.join(', ')}`));
     }
-    if (!s.isCurrent && Number.isFinite(s.distanceM) && s.distanceM > 0) {
-      wrap.appendChild(el('div', 'map-popup__dist', `${s.distanceM} m`));
+    if (!s.isCurrent && !s.isSelected && Number.isFinite(s.distanceM) && s.distanceM > 0) {
+      const walkText = Number.isFinite(s.walkMinutes) ? ` (${s.walkMinutes} ${tr('minsUnit', 'min')})` : '';
+      wrap.appendChild(el('div', 'map-popup__dist', `${s.distanceM} m${walkText}`));
     }
+    if (Array.isArray(s.nextDepartures) && s.nextDepartures.length > 0) {
+      const depsRow = el('div', 'map-popup__deps');
+      s.nextDepartures.slice(0, 4).forEach((d) => {
+        depsRow.appendChild(el('span', 'nearby-dep-pill', `${d.routeShortName} ${d.departureHm}`));
+      });
+      wrap.appendChild(depsRow);
+    }
+    const linksNode = buildMapExternalLinks(s.stop_lat ?? s.lat, s.stop_lon ?? s.lon);
+    if (linksNode) wrap.appendChild(linksNode);
     return wrap;
   }
 
-  function buildJourneyMarkerDom(badgeText, titleText, detailText) {
+  function buildJourneyMarkerDom(badgeText, titleText, detailText, lat, lon, variant = 'start') {
     const wrap = el('div', 'map-popup');
-    if (badgeText) wrap.appendChild(el('span', 'badge badge--direct', badgeText));
+    if (badgeText) {
+      const badgeCls =
+        variant === 'end'
+          ? 'badge badge--transfer'
+          : variant === 'nearby'
+            ? 'badge badge--nearby'
+            : 'badge badge--direct';
+      wrap.appendChild(el('span', badgeCls, badgeText));
+    }
     wrap.appendChild(el('strong', '', titleText));
     if (detailText) wrap.appendChild(el('div', 'map-popup__dir', detailText));
+    const linksNode = buildMapExternalLinks(lat, lon);
+    if (linksNode) wrap.appendChild(linksNode);
     return wrap;
   }
 
@@ -528,6 +656,34 @@
 
     const emptyFc = { type: 'FeatureCollection', features: [] };
     const stopPointsFc = mapOpts.stopPoints || emptyFc;
+    const radiusFc = mapOpts.radiusCircle || emptyFc;
+
+    const radiusSourceId = 'vrap-nearby-radius';
+    if (mapInstance.getSource(radiusSourceId)) {
+      mapInstance.getSource(radiusSourceId).setData(radiusFc);
+    } else {
+      mapInstance.addSource(radiusSourceId, { type: 'geojson', data: radiusFc });
+      mapInstance.addLayer({
+        id: 'vrap-nearby-radius-fill',
+        type: 'fill',
+        source: radiusSourceId,
+        paint: {
+          'fill-color': '#0E4D44',
+          'fill-opacity': 0.08,
+        },
+      });
+      mapInstance.addLayer({
+        id: 'vrap-nearby-radius-line',
+        type: 'line',
+        source: radiusSourceId,
+        paint: {
+          'line-color': '#0E4D44',
+          'line-width': 2,
+          'line-dasharray': [3, 2],
+          'line-opacity': 0.65,
+        },
+      });
+    }
 
     const sourceId = 'vrap-route-lines';
     if (mapInstance.getSource(sourceId)) {
@@ -597,7 +753,8 @@
         const feat = ev.features && ev.features[0];
         if (!feat || !feat.geometry?.coordinates) return;
         const p = feat.properties || {};
-        const popNode = buildJourneyMarkerDom(p.routeLabel || '', p.stopName || '', p.departureHm || '');
+        const [pLon, pLat] = feat.geometry.coordinates;
+        const popNode = buildJourneyMarkerDom(p.routeLabel || '', p.stopName || '', p.departureHm || '', pLat, pLon, 'start');
         new window.maplibregl.Popup({ offset: 10 })
           .setLngLat(feat.geometry.coordinates)
           .setDOMContent(popNode)
@@ -611,8 +768,13 @@
       });
     }
 
+    if (activeTempPopup) {
+      activeTempPopup.remove();
+      activeTempPopup = null;
+    }
     activeMarkers.forEach((mk) => mk.remove());
     activeMarkers = [];
+    activeMarkerMeta = [];
 
     const bounds = new window.maplibregl.LngLatBounds();
     let hasBounds = false;
@@ -625,31 +787,56 @@
 
     const fitSubset = Array.isArray(mapOpts.fitMarkers) && mapOpts.fitMarkers.length > 0 ? mapOpts.fitMarkers : markers;
     fitSubset.forEach((m) => {
-      if (Number.isFinite(m.lon) && Number.isFinite(m.lat)) {
-        bounds.extend([m.lon, m.lat]);
+      if (Number.isFinite(Number(m.lon)) && Number.isFinite(Number(m.lat))) {
+        bounds.extend([Number(m.lon), Number(m.lat)]);
         hasBounds = true;
       }
     });
 
+    let openedOne = false;
     markers.forEach((m) => {
-      if (Number.isFinite(m.lon) && Number.isFinite(m.lat)) {
+      const mLon = Number(m.lon);
+      const mLat = Number(m.lat);
+      if (Number.isFinite(mLon) && Number.isFinite(mLat)) {
         const popup = new window.maplibregl.Popup({ offset: 18 });
         if (m.popupDom) {
           popup.setDOMContent(m.popupDom);
         } else {
           popup.setText(m.label || '');
         }
-        const marker = new window.maplibregl.Marker({
-          color: m.color || '#B41F24',
-          scale: m.scale || 1,
-        })
-          .setLngLat([m.lon, m.lat])
+        const markerOpts = m.htmlElement
+          ? { element: m.htmlElement, anchor: m.anchor || 'bottom' }
+          : { color: m.color || '#B41F24', scale: m.scale || 1 };
+        const marker = new window.maplibregl.Marker(markerOpts)
+          .setLngLat([mLon, mLat])
           .setPopup(popup)
           .addTo(mapInstance);
-        if (m.openPopup) marker.togglePopup();
+        const mkEl = marker.getElement();
+        if (mkEl) {
+          mkEl.style.zIndex =
+            m.role === 'board' || m.role === 'alight' || m.role === 'current'
+              ? '6'
+              : m.role === 'transfer'
+                ? '4'
+                : '1';
+        }
+        if (m.openPopup && !openedOne) {
+          marker.togglePopup();
+          openedOne = true;
+        }
         activeMarkers.push(marker);
+        activeMarkerMeta.push({
+          marker,
+          lat: mLat,
+          lon: mLon,
+          stopId: m.stopId || '',
+          stopName: m.label || '',
+          role: m.role || '',
+        });
       }
     });
+
+    currentMapState.routeBounds = hasBounds ? bounds : null;
 
     if (Array.isArray(mapOpts.focusCenter) && (!Array.isArray(mapOpts.fitMarkers) || mapOpts.fitMarkers.length <= 1)) {
       mapInstance.jumpTo({ center: mapOpts.focusCenter, zoom: initZoom });
@@ -685,7 +872,53 @@
     switcher.hidden = false;
   }
 
-  function renderItineraryOnMap(idx) {
+  function syncFocusBarVisibility(show) {
+    const focusBar = document.getElementById('map-focus-controls');
+    if (focusBar) focusBar.hidden = !show;
+  }
+
+  async function renderNearbyStopsOnMap() {
+    const nearby = Array.isArray(pageData.nearbyOriginStops) ? pageData.nearbyOriginStops : [];
+    const fromMeta = pageData.from;
+    const summaryEl = document.getElementById('map-route-summary');
+    renderItineraryOptionSwitcher(-1);
+    const validNearby = nearby.filter((s) => Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon)));
+    if (validNearby.length === 0 && !(fromMeta && Number.isFinite(Number(fromMeta.lat)) && Number.isFinite(Number(fromMeta.lon)))) {
+      if (summaryEl) summaryEl.textContent = '';
+      syncFocusBarVisibility(false);
+      return ensureMapAndRender({ type: 'FeatureCollection', features: [] }, []);
+    }
+    const centerLat = Number(fromMeta?.lat ?? validNearby[0].lat);
+    const centerLon = Number(fromMeta?.lon ?? validNearby[0].lon);
+    const effRadius = Number(pageData.walkRadiusM) === 0 ? 1000 : Number(pageData.walkRadiusM || 1000);
+    const markers = validNearby.map((s) => ({
+      lat: s.lat,
+      lon: s.lon,
+      stopId: s.stopId,
+      role: s.isSelected ? 'board' : 'nearby',
+      label: s.stopName,
+      htmlElement: buildLabeledPinElement(s.isSelected ? 'A' : `${s.distanceM ?? 0}m`, s.stopName, s.isSelected ? 'start' : 'nearby'),
+      popupDom: buildStopPopupDom(s),
+    }));
+    currentMapState.board = validNearby[0] ? { lat: Number(validNearby[0].lat), lon: Number(validNearby[0].lon) } : null;
+    currentMapState.dest = null;
+    currentMapState.nearby = validNearby.map((s) => ({ lat: Number(s.lat), lon: Number(s.lon) }));
+    syncFocusBarVisibility(true);
+    if (summaryEl) summaryEl.textContent = fromMeta?.label || validNearby[0]?.stopName || '';
+    return ensureMapAndRender(
+      { type: 'FeatureCollection', features: [] },
+      markers,
+      {
+        radiusCircle: buildRadiusCircleGeoJson(centerLon, centerLat, effRadius),
+        fitMarkers: markers,
+        padding: 48,
+        maxZoom: 15,
+      },
+    );
+  }
+
+  async function renderItineraryOnMap(idx) {
+    currentRenderedItineraryIdx = idx;
     const itins = Array.isArray(pageData.itineraries) ? pageData.itineraries : [];
     const itin = itins[idx];
     const summaryEl = document.getElementById('map-route-summary');
@@ -694,10 +927,12 @@
     });
     renderItineraryOptionSwitcher(idx);
 
+    const nearby = Array.isArray(pageData.nearbyOriginStops) ? pageData.nearbyOriginStops : [];
     if (!itin) {
+      if (nearby.length > 0) return renderNearbyStopsOnMap();
       if (summaryEl) summaryEl.textContent = '';
-      ensureMapAndRender({ type: 'FeatureCollection', features: [] }, []);
-      return;
+      syncFocusBarVisibility(false);
+      return ensureMapAndRender({ type: 'FeatureCollection', features: [] }, []);
     }
 
     const transitLegs = (itin.legs || []).filter((l) => l.mode === 'bus');
@@ -711,6 +946,7 @@
     const features = [];
     const stopPoints = [];
     const markers = [];
+    const routeFitMarkers = [];
 
     itin.legs.forEach((leg) => {
       if (leg.mode === 'bus') {
@@ -761,60 +997,118 @@
       }
     });
 
+    currentMapState.board = null;
+    currentMapState.dest = null;
+    currentMapState.nearby = [];
+
+    let firstStopId = '';
     if (transitLegs.length > 0) {
       const firstStop = transitLegs[0].stops?.[0];
       const lastLeg = transitLegs[transitLegs.length - 1];
       const lastStop = lastLeg.stops?.[lastLeg.stops.length - 1];
       if (firstStop && Number.isFinite(firstStop.lat) && Number.isFinite(firstStop.lon)) {
-        markers.push({
+        firstStopId = firstStop.stopId || transitLegs[0].fromStopId || '';
+        currentMapState.board = { lat: firstStop.lat, lon: firstStop.lon, stopId: firstStopId };
+        const boardMk = {
           lat: firstStop.lat,
           lon: firstStop.lon,
-          color: '#0E4D44',
-          scale: 1.15,
+          stopId: firstStopId,
+          role: 'board',
+          label: firstStop.stopName,
+          htmlElement: buildLabeledPinElement('A', firstStop.stopName, 'start'),
           popupDom: buildJourneyMarkerDom(
             tr('mapStartLabel', 'Start'),
             firstStop.stopName,
             `${transitLegs[0].departureHm} · ${transitLegs[0].routeShortName}`,
+            firstStop.lat,
+            firstStop.lon,
+            'start',
           ),
-        });
+        };
+        markers.push(boardMk);
+        routeFitMarkers.push(boardMk);
       }
       for (let tIdx = 0; tIdx < transitLegs.length - 1; tIdx += 1) {
         const curLast = transitLegs[tIdx].stops?.[transitLegs[tIdx].stops.length - 1];
         if (curLast && Number.isFinite(curLast.lat) && Number.isFinite(curLast.lon)) {
           const nextLeg = transitLegs[tIdx + 1];
-          markers.push({
+          const trMk = {
             lat: curLast.lat,
             lon: curLast.lon,
-            color: '#D97706',
-            scale: 1.0,
+            stopId: curLast.stopId || transitLegs[tIdx].toStopId || '',
+            role: 'transfer',
+            label: curLast.stopName,
+            htmlElement: buildLabeledPinElement('T', curLast.stopName, 'transfer'),
             popupDom: buildJourneyMarkerDom(
               tr('mapTransferLabel', 'Transfer'),
               curLast.stopName,
               `${transitLegs[tIdx].routeShortName} → ${nextLeg.routeShortName} (${nextLeg.departureHm})`,
+              curLast.lat,
+              curLast.lon,
+              'transfer',
             ),
-          });
+          };
+          markers.push(trMk);
+          routeFitMarkers.push(trMk);
         }
       }
       if (lastStop && Number.isFinite(lastStop.lat) && Number.isFinite(lastStop.lon)) {
-        markers.push({
+        const endStopId = lastStop.stopId || lastLeg.toStopId || '';
+        currentMapState.dest = { lat: lastStop.lat, lon: lastStop.lon, stopId: endStopId };
+        const endMk = {
           lat: lastStop.lat,
           lon: lastStop.lon,
-          color: '#B41F24',
-          scale: 1.15,
+          stopId: endStopId,
+          role: 'alight',
+          label: lastStop.stopName,
+          htmlElement: buildLabeledPinElement('B', lastStop.stopName, 'end'),
           popupDom: buildJourneyMarkerDom(
             tr('mapEndLabel', 'Destination'),
             lastStop.stopName,
             `${lastLeg.arrivalHm} · ${lastLeg.routeShortName}`,
+            lastStop.lat,
+            lastStop.lon,
+            'end',
           ),
-        });
+        };
+        markers.push(endMk);
+        routeFitMarkers.push(endMk);
       }
     }
 
-    ensureMapAndRender(
+    nearby.forEach((ns) => {
+      const nLat = Number(ns.lat);
+      const nLon = Number(ns.lon);
+      if (!Number.isFinite(nLat) || !Number.isFinite(nLon)) return;
+      currentMapState.nearby.push({ lat: nLat, lon: nLon, stopId: ns.stopId });
+      if (ns.stopId && ns.stopId === firstStopId) return;
+      markers.push({
+        lat: nLat,
+        lon: nLon,
+        stopId: ns.stopId,
+        role: 'nearby',
+        label: ns.stopName,
+        htmlElement: buildLabeledPinElement(`${ns.distanceM ?? 0}m`, ns.stopName, 'nearby'),
+        popupDom: buildStopPopupDom(ns),
+      });
+    });
+
+    const centerLat = Number(pageData.from?.lat ?? currentMapState.board?.lat ?? nearby[0]?.lat);
+    const centerLon = Number(pageData.from?.lon ?? currentMapState.board?.lon ?? nearby[0]?.lon);
+    const effRadius = Number(pageData.walkRadiusM) === 0 ? 1000 : Number(pageData.walkRadiusM || 1000);
+    const radiusCircle =
+      nearby.length > 0 && Number.isFinite(centerLat) && Number.isFinite(centerLon)
+        ? buildRadiusCircleGeoJson(centerLon, centerLat, effRadius)
+        : null;
+
+    syncFocusBarVisibility(true);
+    return ensureMapAndRender(
       { type: 'FeatureCollection', features },
       markers,
       {
         stopPoints: { type: 'FeatureCollection', features: stopPoints },
+        radiusCircle,
+        fitMarkers: routeFitMarkers.length > 0 ? routeFitMarkers : markers,
         padding: 48,
         maxZoom: 14.5,
       },
@@ -833,30 +1127,76 @@
         : pageData.stop
           ? [{ ...pageData.stop, isCurrent: true, isSameName: true, distanceM: 0 }]
           : [];
-    return stops.map((s) => ({
-      lat: s.stop_lat,
-      lon: s.stop_lon,
-      distanceM: s.distanceM ?? 0,
-      label: s.stop_name,
-      color: s.isCurrent ? '#B41F24' : s.isSameName ? '#0E4D44' : '#1D4ED8',
-      scale: s.isCurrent ? 1.2 : s.isSameName ? 1.0 : 0.92,
-      openPopup: Boolean(s.isCurrent && window.innerWidth >= 768),
-      popupDom: buildStopPopupDom(s),
-    }));
+    return stops.map((s) => {
+      const variant = s.isCurrent ? 'end' : s.isSameName ? 'start' : 'nearby';
+      const tag = s.isCurrent ? '★' : s.isSameName ? '⇄' : `${s.distanceM ?? 0}m`;
+      return {
+        lat: s.stop_lat,
+        lon: s.stop_lon,
+        stopId: s.stop_id,
+        role: s.isCurrent ? 'current' : 'nearby',
+        distanceM: s.distanceM ?? 0,
+        label: s.stop_name,
+        htmlElement: buildLabeledPinElement(tag, s.stop_name, variant),
+        openPopup: Boolean(s.isCurrent && window.innerWidth >= 768),
+        popupDom: buildStopPopupDom(s),
+      };
+    });
   }
 
-  function openContextMap(showAllNearby = false) {
+  async function openContextMap(showAllNearby = false) {
     if (pageData.page === 'route') {
       const fc = pageData.shapesGeoJson || { type: 'FeatureCollection', features: [] };
-      const stops = (pageData.stops || []).map((s) => ({ lat: s.stop_lat, lon: s.stop_lon, label: s.stop_name }));
-      ensureMapAndRender(fc, stops.slice(0, 2));
-    } else if (pageData.page === 'stop' && pageData.stop) {
+      const rawStops = Array.isArray(pageData.stops) ? pageData.stops : [];
+      const stopFeatures = rawStops
+        .filter((s) => Number.isFinite(Number(s.stop_lat)) && Number.isFinite(Number(s.stop_lon)))
+        .map((s) => ({
+          type: 'Feature',
+          properties: {
+            stopName: s.stop_name,
+            departureHm: s.first_time_hm ? `${s.first_time_hm}–${s.last_time_hm || ''}` : '',
+            color: '#0E4D44',
+            routeLabel: pageData.route?.route_short_name || '',
+          },
+          geometry: { type: 'Point', coordinates: [Number(s.stop_lon), Number(s.stop_lat)] },
+        }));
+      const endpointMarkers = [];
+      if (rawStops.length > 0) {
+        const first = rawStops[0];
+        endpointMarkers.push({
+          lat: first.stop_lat,
+          lon: first.stop_lon,
+          stopId: first.stop_id,
+          label: first.stop_name,
+          htmlElement: buildLabeledPinElement('A', first.stop_name, 'start'),
+          popupDom: buildJourneyMarkerDom(tr('mapStartLabel', 'Start'), first.stop_name, '', first.stop_lat, first.stop_lon, 'start'),
+        });
+      }
+      if (rawStops.length > 1) {
+        const last = rawStops[rawStops.length - 1];
+        endpointMarkers.push({
+          lat: last.stop_lat,
+          lon: last.stop_lon,
+          stopId: last.stop_id,
+          label: last.stop_name,
+          htmlElement: buildLabeledPinElement('B', last.stop_name, 'end'),
+          popupDom: buildJourneyMarkerDom(tr('mapEndLabel', 'Destination'), last.stop_name, '', last.stop_lat, last.stop_lon, 'end'),
+        });
+      }
+      return ensureMapAndRender(fc, endpointMarkers, {
+        stopPoints: { type: 'FeatureCollection', features: stopFeatures },
+        padding: 46,
+        maxZoom: 14,
+      });
+    }
+    if (pageData.page === 'stop' && pageData.stop) {
       const markers = buildStopMapMarkers();
       const closeSubset = showAllNearby ? markers : markers.filter((m) => m.distanceM <= 900);
-      ensureMapAndRender(
+      return ensureMapAndRender(
         { type: 'FeatureCollection', features: [] },
         markers,
         {
+          radiusCircle: buildRadiusCircleGeoJson(pageData.stop.stop_lon, pageData.stop.stop_lat, 1000),
           fitMarkers: closeSubset.length > 1 ? closeSubset : markers.slice(0, 1),
           focusCenter: [pageData.stop.stop_lon, pageData.stop.stop_lat],
           focusZoom: 16,
@@ -864,22 +1204,63 @@
           maxZoom: 16.5,
         },
       );
-    } else if (pageData.page === 'contacts' && Array.isArray(pageData.locations)) {
+    }
+    if (pageData.page === 'contacts' && Array.isArray(pageData.locations)) {
       const contactMarkers = pageData.locations.map((loc) => ({
         lat: loc.lat,
         lon: loc.lon,
-        color: loc.key === 'depot' ? '#B41F24' : '#0E4D44',
-        scale: 1.2,
+        label: loc.title || '',
+        htmlElement: buildLabeledPinElement(loc.key === 'depot' ? 'D' : 'A', loc.title || '', loc.key === 'depot' ? 'end' : 'start'),
         openPopup: loc.key === 'admin' && window.innerWidth >= 768,
-        popupDom: buildJourneyMarkerDom(loc.title || '', loc.address || '', loc.hours || ''),
+        popupDom: buildJourneyMarkerDom(loc.title || '', loc.address || '', loc.hours || '', loc.lat, loc.lon, loc.key === 'depot' ? 'end' : 'start'),
       }));
-      ensureMapAndRender(
+      return ensureMapAndRender(
         { type: 'FeatureCollection', features: [] },
         contactMarkers,
         { fitMarkers: contactMarkers, padding: 60, maxZoom: 14.5 },
       );
-    } else {
-      renderItineraryOnMap(0);
+    }
+    return renderItineraryOnMap(0);
+  }
+
+  async function focusStopOnMap({ lat, lon, stopId, stopName, itineraryIndex }) {
+    const numLat = Number(lat);
+    const numLon = Number(lon);
+    if (!Number.isFinite(numLat) || !Number.isFinite(numLon)) return;
+    if (pageData.page === 'planner' && Number.isFinite(itineraryIndex)) {
+      if (mapShell?.hidden || currentRenderedItineraryIdx !== itineraryIndex || !mapInstance) {
+        await renderItineraryOnMap(itineraryIndex);
+      }
+    } else if (mapShell?.hidden || !mapInstance) {
+      await openContextMap(false);
+    }
+    if (!mapInstance) return;
+    mapShell?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    mapInstance.flyTo({ center: [numLon, numLat], zoom: 16.5, duration: 500 });
+
+    if (activeTempPopup) {
+      activeTempPopup.remove();
+      activeTempPopup = null;
+    }
+    let matched = null;
+    for (const meta of activeMarkerMeta) {
+      const pop = meta.marker.getPopup();
+      if (pop && pop.isOpen()) pop.remove();
+      if (!matched && stopId && meta.stopId === stopId) matched = meta;
+    }
+    if (!matched) {
+      matched = activeMarkerMeta.find(
+        (m) => Math.abs(m.lat - numLat) < 0.00025 && Math.abs(m.lon - numLon) < 0.00025,
+      );
+    }
+    if (matched) {
+      matched.marker.togglePopup();
+    } else if (window.maplibregl) {
+      const popNode = buildJourneyMarkerDom(tr('locateStopBtn', 'Stop'), stopName || '', '', numLat, numLon, 'nearby');
+      activeTempPopup = new window.maplibregl.Popup({ offset: 16 })
+        .setLngLat([numLon, numLat])
+        .setDOMContent(popNode)
+        .addTo(mapInstance);
     }
   }
 
@@ -887,8 +1268,8 @@
     openContextMap(false);
   } else if (
     pageData.page === 'planner' &&
-    Array.isArray(pageData.itineraries) &&
-    pageData.itineraries.length > 0 &&
+    ((Array.isArray(pageData.itineraries) && pageData.itineraries.length > 0) ||
+      (Array.isArray(pageData.nearbyOriginStops) && pageData.nearbyOriginStops.length > 0)) &&
     mapShell
   ) {
     renderItineraryOnMap(0);
@@ -914,7 +1295,46 @@
     });
   }
 
+  document.getElementById('map-focus-board')?.addEventListener('click', () => {
+    if (currentMapState.board) {
+      focusStopOnMap({ ...currentMapState.board, itineraryIndex: currentRenderedItineraryIdx });
+    }
+  });
+  document.getElementById('map-focus-dest')?.addEventListener('click', () => {
+    if (currentMapState.dest) {
+      focusStopOnMap({ ...currentMapState.dest, itineraryIndex: currentRenderedItineraryIdx });
+    }
+  });
+  document.getElementById('map-focus-nearby')?.addEventListener('click', () => {
+    if (!mapInstance || !window.maplibregl) return;
+    const pts = [];
+    if (currentMapState.board) pts.push(currentMapState.board);
+    currentMapState.nearby.forEach((p) => pts.push(p));
+    if (pts.length === 0) return;
+    const b = new window.maplibregl.LngLatBounds();
+    pts.forEach((p) => b.extend([p.lon, p.lat]));
+    mapInstance.fitBounds(b, { padding: 54, maxZoom: 15.5 });
+  });
+  document.getElementById('map-focus-route')?.addEventListener('click', () => {
+    if (mapInstance && currentMapState.routeBounds) {
+      mapInstance.fitBounds(currentMapState.routeBounds, { padding: 48, maxZoom: 14.5 });
+    }
+  });
+
   document.addEventListener('click', (ev) => {
+    const focusBtn = ev.target.closest('.js-focus-stop-map');
+    if (focusBtn) {
+      const idxRaw = focusBtn.dataset.itineraryIndex;
+      const idxParsed = idxRaw !== undefined && idxRaw !== '' ? Number.parseInt(idxRaw, 10) : NaN;
+      focusStopOnMap({
+        lat: focusBtn.dataset.lat,
+        lon: focusBtn.dataset.lon,
+        stopId: focusBtn.dataset.stopId || '',
+        stopName: focusBtn.dataset.stopName || '',
+        itineraryIndex: Number.isFinite(idxParsed) ? idxParsed : undefined,
+      });
+      return;
+    }
     const btn = ev.target.closest('.js-show-itinerary-map');
     if (btn) {
       const idx = Number.parseInt(btn.dataset.itineraryIndex || '0', 10) || 0;
@@ -926,6 +1346,57 @@
   // 8. Progressive planner AJAX submit
   const plannerForm = document.getElementById('planner-form');
   const resultsEl = document.getElementById('planner-results');
+  const nearbyPanel = document.getElementById('nearby-stops-panel');
+  const walkRadiusSelect = document.getElementById('walk-radius-select');
+
+  if (walkRadiusSelect) {
+    const urlParams = new URLSearchParams(window.location.search);
+    if (!urlParams.has('walkRadiusM')) {
+      try {
+        const saved = localStorage.getItem('vrap_walk_radius_m');
+        if (saved !== null && ['0', '500', '1000', '1500', '2000'].includes(saved)) {
+          walkRadiusSelect.value = saved;
+        }
+      } catch {
+        // ignore storage restrictions
+      }
+    }
+    walkRadiusSelect.addEventListener('change', () => {
+      try {
+        localStorage.setItem('vrap_walk_radius_m', walkRadiusSelect.value);
+      } catch {
+        // ignore
+      }
+      if (plannerForm && fromInput?.value?.trim() && toInput?.value?.trim()) {
+        if (typeof plannerForm.requestSubmit === 'function') plannerForm.requestSubmit();
+        else plannerForm.submit();
+      }
+    });
+  }
+
+  function makeStopFocusButton(stopObj, role, itineraryIdx, withText = false) {
+    const lat = Number(stopObj?.lat ?? stopObj?.stop_lat);
+    const lon = Number(stopObj?.lon ?? stopObj?.stop_lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const stopName = stopObj.stopName || stopObj.stop_name || '';
+    const stopId = stopObj.stopId || stopObj.stop_id || '';
+    const btn = el(
+      'button',
+      'focus-stop-btn js-focus-stop-map',
+      withText ? `⌖ ${tr('locateOnMap', 'On map')}` : '⌖',
+    );
+    btn.type = 'button';
+    btn.dataset.role = role;
+    btn.dataset.stopId = stopId;
+    btn.dataset.stopName = stopName;
+    btn.dataset.lat = String(lat);
+    btn.dataset.lon = String(lon);
+    if (Number.isFinite(itineraryIdx)) btn.dataset.itineraryIndex = String(itineraryIdx);
+    const aria = `${tr('locateStopBtn', 'Show on map')}: ${stopName}`;
+    btn.setAttribute('aria-label', aria);
+    btn.title = tr('locateStopBtn', 'Show on map');
+    return btn;
+  }
 
   function buildItineraryCardDom(itin, idx) {
     const minsUnit = tr('minsUnit', 'min');
@@ -947,6 +1418,18 @@
         ? tr('directBadge', 'Direct')
         : tr('transfersBadge', 'Transfers: {count}', { count: itin.transfers });
     badges.append(el('span', itin.transfers === 0 ? 'badge badge--direct' : 'badge badge--transfer', transferText));
+    if (itin.boardingStopMeta?.isNearbyAlternate) {
+      badges.append(
+        el(
+          'span',
+          'badge badge--nearby',
+          tr('nearbyBoardingBadge', 'Nearby stop · {meters} m ({minutes} min walk)', {
+            meters: itin.boardingStopMeta.distanceM ?? 0,
+            minutes: itin.boardingStopMeta.walkMinutes ?? 0,
+          }),
+        ),
+      );
+    }
     if (itin.includesCityConnector) {
       badges.append(el('span', 'badge badge--city-connector', tr('cityConnectorBadge', 'Vilnius City (JUDU)')));
     }
@@ -954,33 +1437,36 @@
     header.append(times, badges);
 
     const routesStrip = el('div', 'itinerary-card__routes');
-    itin.legs
-      .filter((l) => l.mode === 'bus')
-      .forEach((l) => {
-        const pill = el('span', 'route-pill', l.routeShortName);
-        if (/^[0-9a-fA-F]{6}$/.test(String(l.routeColor || ''))) {
-          pill.style.background = `#${l.routeColor}`;
-        }
-        routesStrip.appendChild(pill);
-      });
+    const busLegs = (itin.legs || []).filter((l) => l.mode === 'bus');
+    busLegs.forEach((l, bIdx) => {
+      if (bIdx > 0) routesStrip.appendChild(el('span', 'route-arrow', '→'));
+      const bg = /^[0-9a-fA-F]{6}$/.test(String(l.routeColor || '')) ? `#${l.routeColor}` : '#0E4D44';
+      const pill = el('span', 'route-pill', l.routeShortName);
+      pill.style.background = bg;
+      pill.style.color = contrastTextForHex(bg);
+      routesStrip.appendChild(pill);
+    });
 
     const legList = el('ol', 'leg-list');
     itin.legs.forEach((leg) => {
       const li = el('li', `leg-item leg-item--${leg.mode}`);
-      li.appendChild(el('span', 'leg-time tabular-nums', `${leg.departureHm}–${leg.arrivalHm}`));
       if (leg.mode === 'bus') {
         const head = el('div', 'leg-bus-head');
+        head.appendChild(el('span', 'leg-time tabular-nums', `${leg.departureHm}–${leg.arrivalHm}`));
         const rideText =
           leg.vehicleKind === 'trolleybus'
             ? tr('rideTrolleybusLeg', 'Trolleybus No. {route}', { route: leg.routeShortName })
             : tr('rideLeg', 'Bus No. {route}', { route: leg.routeShortName });
+        const bg = /^[0-9a-fA-F]{6}$/.test(String(leg.routeColor || '')) ? `#${leg.routeColor}` : '#0E4D44';
         const link = el('a', 'route-pill', rideText);
+        link.style.background = bg;
+        link.style.color = contrastTextForHex(bg);
         link.href = `/${encodeURIComponent(lang)}/route/${encodeURIComponent(leg.routeId)}`;
         head.appendChild(link);
         if (leg.isCityConnector) {
           head.appendChild(el('span', 'badge badge--city-connector', tr('cityConnectorBadge', 'Vilnius City (JUDU)')));
         }
-        head.appendChild(el('span', 'leg-headsign', `${leg.fromName} → ${leg.toName}`));
+        head.appendChild(el('span', 'leg-headsign', leg.headsign || leg.routeLongName || `${leg.fromName} → ${leg.toName}`));
         li.appendChild(head);
         const stopsCountLeg = Math.max(1, (Array.isArray(leg.stops) ? leg.stops.length : 2) - 1);
         li.appendChild(
@@ -995,7 +1481,52 @@
             }),
           ),
         );
+        const endpoints = el('div', 'leg-endpoints');
+        const fromPair = el('span', 'leg-endpoint-pair');
+        const fromStopLink = el('a', '', leg.fromName);
+        fromStopLink.href = `/${encodeURIComponent(lang)}/stop/${encodeURIComponent(leg.fromStopId)}`;
+        fromPair.appendChild(fromStopLink);
+        const firstStop = Array.isArray(leg.stops) && leg.stops.length > 0 ? leg.stops[0] : null;
+        const boardFocusBtn = makeStopFocusButton(
+          { ...(firstStop || {}), stopId: leg.fromStopId, stopName: leg.fromName },
+          'board',
+          idx,
+          true,
+        );
+        if (boardFocusBtn) fromPair.appendChild(boardFocusBtn);
+        endpoints.appendChild(fromPair);
+        endpoints.appendChild(el('span', '', '→'));
+        const toPair = el('span', 'leg-endpoint-pair');
+        const toStopLink = el('a', '', leg.toName);
+        toStopLink.href = `/${encodeURIComponent(lang)}/stop/${encodeURIComponent(leg.toStopId)}`;
+        toPair.appendChild(toStopLink);
+        const lastStop = Array.isArray(leg.stops) && leg.stops.length > 0 ? leg.stops[leg.stops.length - 1] : null;
+        const alightFocusBtn = makeStopFocusButton(
+          { ...(lastStop || {}), stopId: leg.toStopId, stopName: leg.toName },
+          'alight',
+          idx,
+          false,
+        );
+        if (alightFocusBtn) toPair.appendChild(alightFocusBtn);
+        endpoints.appendChild(toPair);
+        li.appendChild(endpoints);
+
+        if (Array.isArray(leg.stops) && leg.stops.length > 0) {
+          const details = el('details', 'leg-stops');
+          details.appendChild(el('summary', '', tr('stopsCount', '{count} stops', { count: leg.stops.length })));
+          const stopOl = el('ol', 'leg-stops__list');
+          leg.stops.forEach((s) => {
+            const sli = el('li', '');
+            const sa = el('a', '', s.stopName);
+            sa.href = `/${encodeURIComponent(lang)}/stop/${encodeURIComponent(s.stopId)}`;
+            sli.append(sa, document.createTextNode(' '), el('span', 'tabular-nums', s.departureHm || ''));
+            stopOl.appendChild(sli);
+          });
+          details.appendChild(stopOl);
+          li.appendChild(details);
+        }
       } else if (leg.mode === 'stopover') {
+        li.appendChild(el('span', 'leg-time tabular-nums', `${leg.departureHm}–${leg.arrivalHm}`));
         li.appendChild(
           el(
             'span',
@@ -1007,6 +1538,7 @@
           ),
         );
       } else if (leg.mode === 'transfer') {
+        li.appendChild(el('span', 'leg-time tabular-nums', `${leg.departureHm}–${leg.arrivalHm}`));
         li.appendChild(
           el(
             'span',
@@ -1029,6 +1561,7 @@
               });
         li.appendChild(el('p', 'leg-guidance', guidanceText));
       } else {
+        li.appendChild(el('span', 'leg-time tabular-nums', `${leg.departureHm}–${leg.arrivalHm}`));
         const meters = Math.round(Number(leg.distanceKm || 0) * 1000);
         li.appendChild(
           el(
@@ -1061,6 +1594,30 @@
     mapBtn.dataset.itineraryIndex = String(idx);
     footer.append(fare, mapBtn);
 
+    const cardParts = [header, routesStrip];
+    if ((itin.alerts && itin.alerts.length > 0) || (itin.overrides && itin.overrides.length > 0)) {
+      const alertBox = el('div', 'itinerary-alerts');
+      (itin.alerts || []).forEach((a) => {
+        const chip = el(
+          'a',
+          `inline-alert-chip inline-alert-chip--${a.severity || 'info'}`,
+          `${tr('inlineAlertTitle', 'Notice')}: ${a.translations?.[lang]?.title || a.titleLt}`,
+        );
+        chip.href = `/${encodeURIComponent(lang)}/alerts`;
+        alertBox.appendChild(chip);
+      });
+      (itin.overrides || []).forEach((o) => {
+        alertBox.appendChild(
+          el(
+            'span',
+            'inline-alert-chip inline-alert-chip--schedule_change',
+            `${tr('overrideNotice', 'Schedule adjusted per operational notice')}: ${o.noteTranslations?.[lang] || o.noteLt}`,
+          ),
+        );
+      });
+      cardParts.push(alertBox);
+    }
+    cardParts.push(legList);
     if (itin.includesCityConnector) {
       const juduBox = el('div', 'judu-guidance-box');
       juduBox.appendChild(el('p', 'judu-guidance-box__text', tr('juduGuidanceHint', 'Separate city ticket applies.')));
@@ -1073,11 +1630,99 @@
       schemaLink.target = '_blank';
       schemaLink.rel = 'noopener noreferrer';
       juduBox.appendChild(schemaLink);
-      card.append(header, routesStrip, legList, juduBox, footer);
-    } else {
-      card.append(header, routesStrip, legList, footer);
+      cardParts.push(juduBox);
     }
+    cardParts.push(footer);
+    card.append(...cardParts);
     return card;
+  }
+
+  function renderNearbyStopsPanelDom(nearbyStops, data) {
+    if (!nearbyPanel) return;
+    nearbyPanel.replaceChildren();
+    if (!Array.isArray(nearbyStops) || nearbyStops.length === 0) {
+      nearbyPanel.hidden = true;
+      return;
+    }
+    const rawRadius = Number(data?.walkRadiusM ?? walkRadiusSelect?.value ?? 1000);
+    const effRadius = rawRadius === 0 ? 1000 : rawRadius;
+    const radiusLabel = effRadius >= 1000 ? `${effRadius / 1000} km` : `${effRadius} m`;
+
+    const head = el('div', 'section-head');
+    head.append(
+      el('h2', '', tr('nearbyStopsTitle', 'Nearby stops (within {radius}) & next departures', { radius: radiusLabel })),
+      el('span', 'tabular-nums', String(nearbyStops.length)),
+    );
+    nearbyPanel.append(head, el('p', 'muted-note', tr('nearbyStopsSub', '')));
+
+    const grid = el('div', 'nearby-stops-grid');
+    nearbyStops.forEach((ns) => {
+      const card = el('article', `card nearby-stop-card${ns.isSelected ? ' is-selected' : ''}`);
+      const cardHead = el('div', 'nearby-stop-card__head');
+      const link = el('a', 'nearby-stop-card__title', '');
+      link.href = `/${encodeURIComponent(lang)}/stop/${encodeURIComponent(ns.stopId)}`;
+      link.appendChild(el('strong', '', ns.stopName));
+      cardHead.appendChild(link);
+      if (ns.isSelected) {
+        cardHead.appendChild(el('span', 'badge badge--direct', tr('currentStopBadge', 'Selected')));
+      } else {
+        cardHead.appendChild(
+          el('span', 'nearby-dist-tag tabular-nums', `${ns.distanceM ?? 0} m (${ns.walkMinutes ?? 0} ${tr('minsUnit', 'min')})`),
+        );
+      }
+      card.appendChild(cardHead);
+      if (ns.directionSummary) {
+        card.appendChild(el('p', 'nearby-stop-card__dir', ns.directionSummary));
+      }
+      if (Array.isArray(ns.routes) && ns.routes.length > 0) {
+        const routesRow = el('div', 'nearby-routes');
+        ns.routes.forEach((r) => routesRow.appendChild(el('span', 'route-pill route-pill--sm', r)));
+        card.appendChild(routesRow);
+      }
+      if (Array.isArray(ns.nextDepartures) && ns.nextDepartures.length > 0) {
+        const depsRow = el('div', 'nearby-dep-list');
+        ns.nextDepartures.forEach((d) => {
+          const pillWrap = el('span', `nearby-dep-pill${d.servesDestination ? ' is-direct-dest' : ''}`);
+          if (d.headsign) pillWrap.title = d.headsign;
+          const bg = /^[0-9a-fA-F]{6}$/.test(String(d.routeColor || '')) ? `#${d.routeColor}` : '#0E4D44';
+          const rPill = el('span', 'route-pill route-pill--sm', d.routeShortName);
+          rPill.style.background = bg;
+          rPill.style.color = contrastTextForHex(bg);
+          pillWrap.append(rPill, el('span', 'tabular-nums', d.departureHm));
+          depsRow.appendChild(pillWrap);
+        });
+        card.appendChild(depsRow);
+      }
+      const actions = el('div', 'nearby-stop-card__actions');
+      const focusBtn = el('button', 'btn btn--secondary btn--sm js-focus-stop-map', `⌖ ${tr('locateStopBtn', 'Show on map')}`);
+      focusBtn.type = 'button';
+      focusBtn.dataset.stopId = ns.stopId || '';
+      focusBtn.dataset.stopName = ns.stopName || '';
+      focusBtn.dataset.lat = String(ns.lat);
+      focusBtn.dataset.lon = String(ns.lon);
+      focusBtn.dataset.role = 'nearby';
+      actions.appendChild(focusBtn);
+      if (!ns.isSelected) {
+        const pParams = new URLSearchParams({
+          fromId: `stop:${ns.stopId}`,
+          from: ns.stopName,
+          walkRadiusM: String(rawRadius),
+        });
+        const curToId = toIdInput?.value?.trim();
+        const curToVal = toInput?.value?.trim();
+        if (curToId) pParams.set('toId', curToId);
+        if (curToVal) pParams.set('to', curToVal);
+        if (dateInput?.value) pParams.set('date', dateInput.value);
+        if (timeInput?.value) pParams.set('timeHm', timeInput.value);
+        const planLink = el('a', 'btn btn--ghost btn--sm', tr('planFromHere', 'Plan from here'));
+        planLink.href = `/${encodeURIComponent(lang)}/?${pParams.toString()}`;
+        actions.appendChild(planLink);
+      }
+      card.appendChild(actions);
+      grid.appendChild(card);
+    });
+    nearbyPanel.appendChild(grid);
+    nearbyPanel.hidden = false;
   }
 
   if (plannerForm && resultsEl) {
@@ -1107,6 +1752,8 @@
       params.set('mode', mode);
       if (dateInput?.value) params.set('date', dateInput.value);
       if (timeInput?.value) params.set('timeHm', timeInput.value);
+      if (walkRadiusSelect) params.set('walkRadiusM', walkRadiusSelect.value);
+      params.set('limit', '8');
 
       resultsEl.hidden = false;
       resultsEl.replaceChildren(el('div', 'card', tr('loading', 'Searching for the best connections...')));
@@ -1115,10 +1762,16 @@
         const res = await fetch(`/api/plan?${params.toString()}`);
         const data = await res.json();
         pageData.itineraries = data.itineraries || [];
+        pageData.from = data.from || null;
+        pageData.to = data.to || null;
+        pageData.nearbyOriginStops = data.nearbyOriginStops || [];
+        pageData.walkRadiusM = data.walkRadiusM ?? Number(walkRadiusSelect?.value || 1000);
 
         const browserUrl = new URL(window.location.href);
         browserUrl.search = params.toString();
         window.history.replaceState({}, '', browserUrl.toString());
+
+        renderNearbyStopsPanelDom(pageData.nearbyOriginStops, data);
 
         resultsEl.replaceChildren();
         if (!data.ok || !data.itineraries || data.itineraries.length === 0) {
@@ -1128,8 +1781,13 @@
           if (hint) empty.appendChild(el('p', '', hint));
           resultsEl.appendChild(empty);
           if (mapShell) {
-            mapShell.hidden = true;
-            if (toggleMapBtn) toggleMapBtn.setAttribute('aria-expanded', 'false');
+            if (pageData.nearbyOriginStops.length > 0) {
+              renderNearbyStopsOnMap();
+            } else {
+              mapShell.hidden = true;
+              syncFocusBarVisibility(false);
+              if (toggleMapBtn) toggleMapBtn.setAttribute('aria-expanded', 'false');
+            }
           }
           return;
         }
@@ -1527,6 +2185,86 @@
       } catch {
         lfForm.submit();
       }
+    });
+  }
+
+  // 15. PWA Service Worker registration & non-intrusive install CTA
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    });
+  }
+
+  const installCard = document.getElementById('pwa-install-card');
+  const installBtn = document.getElementById('pwa-install-btn');
+  const installCloseBtn = document.getElementById('pwa-install-close');
+  const iosHintEl = document.getElementById('pwa-ios-hint');
+  if (installCard) {
+    const pwaDismissStorage = 'vrap_pwa_install_dismissed';
+    const isStandalone =
+      (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true;
+    let isDismissed = false;
+    try {
+      isDismissed = localStorage.getItem(pwaDismissStorage) === '1';
+    } catch {
+      isDismissed = false;
+    }
+
+    let deferredInstallPrompt = null;
+    if (!isStandalone && !isDismissed) {
+      window.addEventListener('beforeinstallprompt', (ev) => {
+        ev.preventDefault();
+        deferredInstallPrompt = ev;
+        installCard.hidden = false;
+        if (installBtn) installBtn.hidden = false;
+        if (iosHintEl) iosHintEl.hidden = true;
+      });
+
+      const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '') && !window.MSStream;
+      const isSafari = /safari/i.test(navigator.userAgent || '') && !/crios|fxios|edgios/i.test(navigator.userAgent || '');
+      if (isIos && isSafari) {
+        installCard.hidden = false;
+        if (iosHintEl) iosHintEl.hidden = false;
+      }
+    }
+
+    if (installBtn) {
+      installBtn.addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        installBtn.disabled = true;
+        try {
+          deferredInstallPrompt.prompt();
+          const choice = await deferredInstallPrompt.userChoice;
+          if (choice?.outcome === 'accepted') {
+            installBtn.textContent = installBtn.dataset.installedLabel || installBtn.textContent;
+            setTimeout(() => {
+              installCard.hidden = true;
+            }, 1200);
+          } else {
+            installBtn.disabled = false;
+          }
+        } catch {
+          installBtn.disabled = false;
+        }
+        deferredInstallPrompt = null;
+      });
+    }
+
+    if (installCloseBtn) {
+      installCloseBtn.addEventListener('click', () => {
+        installCard.hidden = true;
+        try {
+          localStorage.setItem(pwaDismissStorage, '1');
+        } catch {
+          // ignore
+        }
+      });
+    }
+
+    window.addEventListener('appinstalled', () => {
+      installCard.hidden = true;
+      deferredInstallPrompt = null;
     });
   }
 })();

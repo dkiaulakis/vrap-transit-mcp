@@ -554,7 +554,7 @@ function registerReadTools(server, db) {
   server.registerTool(
     'plan_journey',
     {
-      description: 'Plan a VRAP public transit journey across GTFS stops and Registrų Centras addresses (supports depart_at/arrive_by and 0..3 via stops).',
+      description: 'Plan a VRAP public transit journey across GTFS stops and Registrų Centras addresses (supports depart_at/arrive_by, selectable nearby-stop walkRadiusM up to 3000m, and 0..3 via stops).',
       inputSchema: {
         from: z.string().min(1).max(200),
         to: z.string().min(1).max(200),
@@ -573,6 +573,7 @@ function registerReadTools(server, db) {
         mode: z.enum(['depart_at', 'arrive_by']).optional().default('depart_at'),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$|^\d{8}$/).optional(),
         timeHm: z.string().regex(/^\d{1,2}:\d{2}(:\d{2})?$/).optional(),
+        walkRadiusM: z.number().int().min(0).max(3000).optional().default(1000),
         limit: z.number().int().min(1).max(20).optional().default(5)
       }
     },

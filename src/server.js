@@ -66,6 +66,27 @@ export function createApp(db, opts = {}) {
   const isVersionedAsset = (req) => /^[0-9a-f]{6,64}$/i.test(String(req.query.v || ''));
   app.use('/css', (req, res, next) => (isVersionedAsset(req) ? versionedAssetCache : revalidateCss)(req, res, next));
   app.use('/js', (req, res, next) => (isVersionedAsset(req) ? versionedJsCache : revalidateJs)(req, res, next));
+  app.get('/sw.js', (_req, res) => {
+    return res.sendFile('sw.js', {
+      root: PUBLIC_DIR,
+      cacheControl: false,
+      dotfiles: 'ignore',
+      headers: {
+        'Cache-Control': 'no-cache',
+        'Service-Worker-Allowed': '/',
+      },
+    });
+  });
+  app.get('/offline.html', (_req, res) => {
+    return res.sendFile('offline.html', {
+      root: PUBLIC_DIR,
+      cacheControl: false,
+      dotfiles: 'ignore',
+      headers: {
+        'Cache-Control': 'no-cache',
+      },
+    });
+  });
 
   app.use(emergencyMiddleware(db));
 

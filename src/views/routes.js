@@ -240,6 +240,7 @@ export function renderStopDetailPage({
                   <th>${escapeHtml(t(lang, 'routes.colStop'))}</th>
                   <th>${escapeHtml(t(lang, 'routes.colDirection'))}</th>
                   <th>${escapeHtml(t(lang, 'routes.colRoutes'))}</th>
+                  <th>${escapeHtml(t(lang, 'routes.colNextDepartures'))}</th>
                   <th>${escapeHtml(t(lang, 'routes.colDistance'))}</th>
                 </tr>
               </thead>
@@ -252,8 +253,25 @@ export function renderStopDetailPage({
                             .map((r) => `<span class="route-pill route-pill--sm">${escapeHtml(r)}</span>`)
                             .join('')}</div>`
                         : '<span class="muted-note">—</span>';
+                    const nextDepPills =
+                      Array.isArray(s.nextDepartures) && s.nextDepartures.length > 0
+                        ? `<div class="nearby-dep-list">${s.nextDepartures
+                            .map((d) => {
+                              const bg = /^[0-9a-fA-F]{6}$/.test(String(d.routeColor || '')) ? `#${d.routeColor}` : '#0E4D44';
+                              const fg = contrastTextForHex(bg);
+                              return `<span class="nearby-dep-pill">
+                                <span class="route-pill route-pill--sm" style="background:${escapeHtml(bg)};color:${escapeHtml(fg)}">${escapeHtml(d.routeShortName)}</span>
+                                <span class="tabular-nums">${escapeHtml(d.departureHm)}</span>
+                              </span>`;
+                            })
+                            .join('')}</div>`
+                        : '<span class="muted-note">—</span>';
                     const stopHref = `/${escapeHtml(lang)}/stop/${encodeURIComponent(s.stop_id)}`;
                     const planFromHref = `/${escapeHtml(lang)}/?fromId=${encodeURIComponent(`stop:${s.stop_id}`)}&from=${encodeURIComponent(s.stop_name)}`;
+                    const focusBtn =
+                      Number.isFinite(Number(s.stop_lat)) && Number.isFinite(Number(s.stop_lon))
+                        ? `<button type="button" class="focus-stop-btn js-focus-stop-map" data-stop-id="${escapeHtml(s.stop_id)}" data-stop-name="${escapeHtml(s.stop_name)}" data-lat="${escapeHtml(s.stop_lat)}" data-lon="${escapeHtml(s.stop_lon)}">⌖ ${escapeHtml(t(lang, 'routes.locateOnMap'))}</button>`
+                        : '';
                     return `<tr class="${s.isCurrent ? 'is-current' : ''}">
                       <td>
                         <div class="nearby-stop-name">
@@ -263,9 +281,11 @@ export function renderStopDetailPage({
                       </td>
                       <td>${escapeHtml(s.directionSummary || '—')}</td>
                       <td>${routePills}</td>
+                      <td>${nextDepPills}</td>
                       <td class="tabular-nums">
                         <div class="nearby-dist-cell">
                           <span>${escapeHtml(s.distanceM ?? 0)} m</span>
+                          ${focusBtn}
                           <a class="nearby-plan-link" href="${planFromHref}">${escapeHtml(t(lang, 'nav.plan'))}</a>
                         </div>
                       </td>

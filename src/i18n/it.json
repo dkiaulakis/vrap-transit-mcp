@@ -143,7 +143,24 @@
     "mapLegendWalk": "A piedi / cambio",
     "mapStartLabel": "Partenza · Salita",
     "mapTransferLabel": "Punto di cambio",
-    "mapEndLabel": "Destinazione · Discesa"
+    "mapEndLabel": "Destinazione · Discesa",
+    "walkRadiusLabel": "Raggio a piedi",
+    "walkRadiusExact": "Solo questa fermata (0 m)",
+    "walkRadiusOption": "Fino a {meters} m",
+    "walkRadiusKmOption": "Fino a {km} km",
+    "nearbyStopsTitle": "Fermate vicine (entro {radius}) e prossime partenze",
+    "nearbyStopsSub": "Ricerca combinata tra le fermate vicine — tocca una fermata per vedere il punto esatto sulla mappa.",
+    "locateStopBtn": "Vedi su mappa",
+    "mapFocusBoarding": "Fermata di salita",
+    "mapFocusNearby": "Fermate vicine",
+    "mapFocusRoute": "Percorso completo",
+    "mapFocusDest": "Destinazione",
+    "nearbyBoardingBadge": "Fermata vicina · {meters} m ({minutes} min)",
+    "platformsCount": "{count} banchine",
+    "nearestStopMeta": "fermata più vicina {meters} m",
+    "settlementTypeLabel": "Località",
+    "streetTypeLabel": "Via",
+    "openGoogleMaps": "Google Maps"
   },
   "routes": {
     "title": "Linee e orari alle fermate",
@@ -191,7 +208,9 @@
     "legendCurrent": "Fermata selezionata",
     "legendSameName": "Altra banchina con lo stesso nome",
     "legendNearby": "Fermata vicina",
-    "qrPosterToggle": "Locandina QR stampabile e link"
+    "qrPosterToggle": "Locandina QR stampabile e link",
+    "colNextDepartures": "Prossime corse",
+    "locateOnMap": "Su mappa"
   },
   "info": {
     "title": "Informazioni per i passeggeri e dati aziendali",
@@ -353,7 +372,22 @@
     "copyright": "© {year} SĮ „Vilniaus rajono autobusų parkas“. Tutti i diritti riservati.",
     "colPassengers": "Passeggeri",
     "colCompany": "Azienda e servizi",
-    "colContacts": "Contatti e IA"
+    "colContacts": "Contatti e IA",
+    "links": {
+      "monthlyPasses": "Abbonamenti mensili",
+      "tariffs": "Tariffe (T3-410)",
+      "legal": "Informazioni legali",
+      "ticketControl": "Controllo biglietti",
+      "busRental": "Noleggio autobus",
+      "premisesRental": "Affitto locali",
+      "aboutUs": "Chi siamo",
+      "activityReports": "Attività e bilanci",
+      "euProjects": "Progetti UE",
+      "procurement": "Appalti pubblici",
+      "auctions": "Aste",
+      "antiCorruption": "Anticorruzione",
+      "careers": "Lavora con noi"
+    }
   },
   "common": {
     "loading": "Caricamento...",
@@ -419,5 +453,12 @@
     "lostFoundCta": "Segnala un oggetto smarrito",
     "dispatchDesc": "Richieste urgenti su ritardi dei bus, corse e oggetti dimenticati a bordo.",
     "officeDesc": "Abbonamenti mensili, noleggio autobus e locali, contratti e informazioni generali."
+  },
+  "pwa": {
+    "installBtn": "Installa app",
+    "installBannerTitle": "Usa VRAP come app mobile",
+    "installBannerSub": "Avvio rapido dalla schermata home a schermo intero.",
+    "iosHint": "iPhone / Safari: tocca Condividi → «Aggiungi alla schermata Home».",
+    "installedBadge": "App installata"
   }
 }

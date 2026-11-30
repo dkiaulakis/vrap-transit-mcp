@@ -1,4 +1,5 @@
 import { t } from '../i18n/index.js';
+import { normalizeWalkRadiusM } from '../services/plannerEngine.js';
 import { contrastTextForHex, escapeHtml, formatEur, pickCorridorTitle } from './helpers.js';
 import { renderExternalArrowSvg, renderSnowflakeSvg, renderSparkleSvg, renderWinterBusTrack } from './illustrations.js';
 
@@ -66,6 +67,14 @@ function renderItineraryCard(lang, itin, index) {
       : `<span class="badge badge--transfer">${escapeHtml(t(lang, 'planner.transfersBadge', { count: itin.transfers }))}</span>`;
   const cityConnectorCardBadge = itin.includesCityConnector
     ? `<span class="badge badge--city-connector">${escapeHtml(t(lang, 'planner.cityConnectorBadge'))}</span>`
+    : '';
+  const nearbyBoardingBadge = itin.boardingStopMeta?.isNearbyAlternate
+    ? `<span class="badge badge--nearby">${escapeHtml(
+        t(lang, 'planner.nearbyBoardingBadge', {
+          meters: itin.boardingStopMeta.distanceM ?? 0,
+          minutes: itin.boardingStopMeta.walkMinutes ?? 0,
+        }),
+      )}</span>`
     : '';
 
   const inlineAlertsHtml =
@@ -145,6 +154,16 @@ function renderItineraryCard(lang, itin, index) {
               </ol>
             </details>`
           : '';
+      const firstStop = Array.isArray(leg.stops) && leg.stops.length > 0 ? leg.stops[0] : null;
+      const lastStop = Array.isArray(leg.stops) && leg.stops.length > 0 ? leg.stops[leg.stops.length - 1] : null;
+      const boardFocusBtn =
+        Number.isFinite(Number(firstStop?.lat)) && Number.isFinite(Number(firstStop?.lon))
+          ? `<button type="button" class="focus-stop-btn js-focus-stop-map" data-itinerary-index="${index}" data-role="board" data-stop-id="${escapeHtml(leg.fromStopId)}" data-stop-name="${escapeHtml(leg.fromName)}" data-lat="${escapeHtml(firstStop.lat)}" data-lon="${escapeHtml(firstStop.lon)}" aria-label="${escapeHtml(t(lang, 'planner.locateStopBtn'))}: ${escapeHtml(leg.fromName)}" title="${escapeHtml(t(lang, 'planner.locateStopBtn'))}">⌖ ${escapeHtml(t(lang, 'routes.locateOnMap'))}</button>`
+          : '';
+      const alightFocusBtn =
+        Number.isFinite(Number(lastStop?.lat)) && Number.isFinite(Number(lastStop?.lon))
+          ? `<button type="button" class="focus-stop-btn js-focus-stop-map" data-itinerary-index="${index}" data-role="alight" data-stop-id="${escapeHtml(leg.toStopId)}" data-stop-name="${escapeHtml(leg.toName)}" data-lat="${escapeHtml(lastStop.lat)}" data-lon="${escapeHtml(lastStop.lon)}" aria-label="${escapeHtml(t(lang, 'planner.locateStopBtn'))}: ${escapeHtml(leg.toName)}" title="${escapeHtml(t(lang, 'planner.locateStopBtn'))}">⌖</button>`
+          : '';
       return `<li class="leg-item leg-item--bus">
         <div class="leg-bus-head">
           <span class="leg-time tabular-nums">${escapeHtml(leg.departureHm)}–${escapeHtml(leg.arrivalHm)}</span>
@@ -154,9 +173,15 @@ function renderItineraryCard(lang, itin, index) {
         </div>
         <p class="leg-guidance">${escapeHtml(boardText)}</p>
         <div class="leg-endpoints">
-          <a href="/${escapeHtml(lang)}/stop/${encodeURIComponent(leg.fromStopId)}">${escapeHtml(leg.fromName)}</a>
+          <span class="leg-endpoint-pair">
+            <a href="/${escapeHtml(lang)}/stop/${encodeURIComponent(leg.fromStopId)}">${escapeHtml(leg.fromName)}</a>
+            ${boardFocusBtn}
+          </span>
           <span aria-hidden="true">→</span>
-          <a href="/${escapeHtml(lang)}/stop/${encodeURIComponent(leg.toStopId)}">${escapeHtml(leg.toName)}</a>
+          <span class="leg-endpoint-pair">
+            <a href="/${escapeHtml(lang)}/stop/${encodeURIComponent(leg.toStopId)}">${escapeHtml(leg.toName)}</a>
+            ${alightFocusBtn}
+          </span>
         </div>
         ${stopsDetails}
       </li>`;
@@ -182,6 +207,7 @@ function renderItineraryCard(lang, itin, index) {
       </div>
       <div class="itinerary-card__badges">
         ${transferBadge}
+        ${nearbyBoardingBadge}
         ${cityConnectorCardBadge}
         <span class="itinerary-card__dist tabular-nums">${escapeHtml(itin.distanceKm)} km</span>
       </div>
@@ -225,9 +251,13 @@ export function renderPlannerPage({
   const modeVal = query.mode === 'arrive_by' ? 'arrive_by' : 'depart_at';
   const dateVal = query.date || now.dateStr;
   const timeVal = query.timeHm || now.timeHm;
+  const walkRadiusVal = normalizeWalkRadiusM(query.walkRadiusM ?? planResult?.walkRadiusM);
   const viaList = Array.isArray(query.via) ? query.via.slice(0, 3) : [];
   const faqs = buildPlannerFaq(lang, tariffRule);
   const hasItineraries = Boolean(planResult?.ok && Array.isArray(planResult.itineraries) && planResult.itineraries.length > 0);
+  const nearbyStops = Array.isArray(planResult?.nearbyOriginStops) ? planResult.nearbyOriginStops : [];
+  const nearbyDisplayM = walkRadiusVal === 0 ? 1000 : walkRadiusVal;
+  const radiusLabelText = nearbyDisplayM >= 1000 ? `${nearbyDisplayM / 1000} km` : `${nearbyDisplayM} m`;
 
   const viaRowsHtml = viaList
     .map(
@@ -296,6 +326,73 @@ export function renderPlannerPage({
     resultsSectionHtml = '<section class="section" id="planner-results" aria-live="polite" hidden></section>';
   }
 
+  const nearbyStopsPanelHtml =
+    nearbyStops.length > 0
+      ? `<section class="section" id="nearby-stops-panel" aria-live="polite">
+          <div class="section-head">
+            <h2>${escapeHtml(t(lang, 'planner.nearbyStopsTitle', { radius: radiusLabelText }))}</h2>
+            <span class="tabular-nums">${escapeHtml(nearbyStops.length)}</span>
+          </div>
+          <p class="muted-note">${escapeHtml(t(lang, 'planner.nearbyStopsSub'))}</p>
+          <div class="nearby-stops-grid">
+            ${nearbyStops
+              .map((ns) => {
+                const stopUrl = `/${escapeHtml(lang)}/stop/${encodeURIComponent(ns.stopId)}`;
+                const planParams = new URLSearchParams({
+                  fromId: `stop:${ns.stopId}`,
+                  from: ns.stopName,
+                  walkRadiusM: String(walkRadiusVal),
+                });
+                if (toIdVal || toVal) {
+                  if (toIdVal) planParams.set('toId', toIdVal);
+                  if (toVal) planParams.set('to', toVal);
+                }
+                if (dateVal) planParams.set('date', dateVal);
+                if (timeVal) planParams.set('timeHm', timeVal);
+                const planHref = `/${escapeHtml(lang)}/?${planParams.toString()}`;
+                const depsHtml =
+                  Array.isArray(ns.nextDepartures) && ns.nextDepartures.length > 0
+                    ? `<div class="nearby-dep-list">
+                        ${ns.nextDepartures
+                          .map((d) => {
+                            const bg = /^[0-9a-fA-F]{6}$/.test(String(d.routeColor || '')) ? `#${d.routeColor}` : '#0E4D44';
+                            const fg = contrastTextForHex(bg);
+                            return `<span class="nearby-dep-pill${d.servesDestination ? ' is-direct-dest' : ''}" title="${escapeHtml(d.headsign || '')}">
+                              <span class="route-pill route-pill--sm" style="background:${escapeHtml(bg)};color:${escapeHtml(fg)}">${escapeHtml(d.routeShortName)}</span>
+                              <span class="tabular-nums">${escapeHtml(d.departureHm)}</span>
+                            </span>`;
+                          })
+                          .join('')}
+                      </div>`
+                    : '';
+                const routeTags =
+                  Array.isArray(ns.routes) && ns.routes.length > 0
+                    ? `<div class="nearby-routes">${ns.routes
+                        .map((r) => `<span class="route-pill route-pill--sm">${escapeHtml(r)}</span>`)
+                        .join('')}</div>`
+                    : '';
+                const distLabel = ns.isSelected
+                  ? `<span class="badge badge--direct">${escapeHtml(t(lang, 'routes.currentStopBadge'))}</span>`
+                  : `<span class="nearby-dist-tag tabular-nums">${escapeHtml(ns.distanceM ?? 0)} m (${escapeHtml(ns.walkMinutes ?? 0)} ${escapeHtml(t(lang, 'planner.minsUnit'))})</span>`;
+                return `<article class="card nearby-stop-card${ns.isSelected ? ' is-selected' : ''}">
+                  <div class="nearby-stop-card__head">
+                    <a class="nearby-stop-card__title" href="${stopUrl}"><strong>${escapeHtml(ns.stopName)}</strong></a>
+                    ${distLabel}
+                  </div>
+                  ${ns.directionSummary ? `<p class="nearby-stop-card__dir">${escapeHtml(ns.directionSummary)}</p>` : ''}
+                  ${routeTags}
+                  ${depsHtml}
+                  <div class="nearby-stop-card__actions">
+                    <button type="button" class="btn btn--secondary btn--sm js-focus-stop-map" data-stop-id="${escapeHtml(ns.stopId)}" data-stop-name="${escapeHtml(ns.stopName)}" data-lat="${escapeHtml(ns.lat)}" data-lon="${escapeHtml(ns.lon)}" data-role="nearby">⌖ ${escapeHtml(t(lang, 'planner.locateStopBtn'))}</button>
+                    ${ns.isSelected ? '' : `<a class="btn btn--ghost btn--sm" href="${escapeHtml(planHref)}">${escapeHtml(t(lang, 'routes.planFromHere'))}</a>`}
+                  </div>
+                </article>`;
+              })
+              .join('')}
+          </div>
+        </section>`
+      : '<section class="section" id="nearby-stops-panel" aria-live="polite" hidden></section>';
+
   return `
   <section class="hero-planner">
     <canvas id="winter-snow-canvas" class="winter-snow-canvas" aria-hidden="true"></canvas>
@@ -362,6 +459,23 @@ export function renderPlannerPage({
             <input id="plan-time" class="input input--compact tabular-nums" type="time" name="timeHm" value="${escapeHtml(timeVal)}">
             <button type="button" id="now-btn" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.nowBtn'))}</button>
           </div>
+
+          <div class="walk-radius-field">
+            <label class="field-label field-label--inline" for="walk-radius-select">${escapeHtml(t(lang, 'planner.walkRadiusLabel'))}</label>
+            <select id="walk-radius-select" class="input input--compact tabular-nums" name="walkRadiusM">
+              ${[0, 500, 1000, 1500, 2000]
+                .map((opt) => {
+                  const label =
+                    opt === 0
+                      ? t(lang, 'planner.walkRadiusExact')
+                      : opt >= 1000
+                        ? t(lang, 'planner.walkRadiusKmOption', { km: opt === 1500 ? '1.5' : String(opt / 1000) })
+                        : t(lang, 'planner.walkRadiusOption', { meters: opt });
+                  return `<option value="${opt}"${walkRadiusVal === opt ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+                })
+                .join('')}
+            </select>
+          </div>
         </div>
 
         <div class="planner-actions">
@@ -402,6 +516,12 @@ export function renderPlannerPage({
         </div>
       </div>
       <div id="map-option-switcher" class="map-option-switcher" hidden></div>
+      <div id="map-focus-controls" class="map-focus-bar"${hasItineraries || nearbyStops.length > 0 ? '' : ' hidden'}>
+        <button type="button" id="map-focus-board" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.mapFocusBoarding'))}</button>
+        <button type="button" id="map-focus-nearby" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.mapFocusNearby'))}</button>
+        <button type="button" id="map-focus-route" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.mapFocusRoute'))}</button>
+        <button type="button" id="map-focus-dest" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.mapFocusDest'))}</button>
+      </div>
       <div id="planner-map" class="map-canvas" role="region" aria-label="${escapeHtml(t(lang, 'planner.mapRouteHeading'))}"></div>
       <div class="map-legend">
         <span class="map-legend__item"><span class="map-legend__dot map-legend__dot--vrap" aria-hidden="true"></span>${escapeHtml(t(lang, 'planner.mapLegendVrap'))}</span>
@@ -413,6 +533,7 @@ export function renderPlannerPage({
     </section>
 
     ${resultsSectionHtml}
+    ${nearbyStopsPanelHtml}
 
     ${renderWinterBusTrack({
       greeting: t(lang, 'planner.busTrackGreeting'),

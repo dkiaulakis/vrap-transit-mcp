@@ -143,7 +143,24 @@
     "mapLegendWalk": "Пешком / пересадка",
     "mapStartLabel": "Старт · Посадка",
     "mapTransferLabel": "Точка пересадки",
-    "mapEndLabel": "Финиш · Выход"
+    "mapEndLabel": "Финиш · Выход",
+    "walkRadiusLabel": "Радиус пешком",
+    "walkRadiusExact": "Только эта остановка (0 м)",
+    "walkRadiusOption": "До {meters} м",
+    "walkRadiusKmOption": "До {km} км",
+    "nearbyStopsTitle": "Ближайшие остановки (до {radius}) и отправления",
+    "nearbyStopsSub": "Объединённый поиск по соседним остановкам — нажмите, чтобы точно увидеть место на карте.",
+    "locateStopBtn": "На карте",
+    "mapFocusBoarding": "Посадка",
+    "mapFocusNearby": "Рядом 1 км",
+    "mapFocusRoute": "Весь маршрут",
+    "mapFocusDest": "Прибытие",
+    "nearbyBoardingBadge": "Соседняя остановка · {meters} м ({minutes} мин)",
+    "platformsCount": "{count} площ.",
+    "nearestStopMeta": "ближ. ост. {meters} м",
+    "settlementTypeLabel": "Населённый пункт",
+    "streetTypeLabel": "Улица",
+    "openGoogleMaps": "Google Maps"
   },
   "routes": {
     "title": "Маршруты и расписания остановок",
@@ -191,7 +208,9 @@
     "legendCurrent": "Выбранная остановка",
     "legendSameName": "Другая платформа с тем же названием",
     "legendNearby": "Ближайшая остановка",
-    "qrPosterToggle": "QR-плакат для печати и ссылка"
+    "qrPosterToggle": "QR-плакат для печати и ссылка",
+    "colNextDepartures": "Ближайшие рейсы",
+    "locateOnMap": "На карте"
   },
   "info": {
     "title": "Информация для пассажиров и реквизиты",
@@ -353,7 +372,22 @@
     "copyright": "© {year} SĮ „Vilniaus rajono autobusų parkas“. Все права защищены.",
     "colPassengers": "Пассажирам",
     "colCompany": "Предприятие и услуги",
-    "colContacts": "Контакты и ИИ"
+    "colContacts": "Контакты и ИИ",
+    "links": {
+      "monthlyPasses": "Месячные билеты",
+      "tariffs": "Тарифы (T3-410)",
+      "legal": "Правовая информация",
+      "ticketControl": "Контроль пассажиров",
+      "busRental": "Аренда автобусов",
+      "premisesRental": "Аренда помещений",
+      "aboutUs": "О нас",
+      "activityReports": "Деятельность и отчёты",
+      "euProjects": "Направления и проекты ЕС",
+      "procurement": "Госзакупки",
+      "auctions": "Аукционы",
+      "antiCorruption": "Профилактика коррупции",
+      "careers": "Карьера"
+    }
   },
   "common": {
     "loading": "Загрузка...",
@@ -419,5 +453,12 @@
     "lostFoundCta": "Сообщить о забытой вещи",
     "dispatchDesc": "Срочные вопросы о задержках автобусов, рейсах и забытых вещах.",
     "officeDesc": "Месячные проездные, аренда автобусов и помещений, договоры и общие вопросы."
+  },
+  "pwa": {
+    "installBtn": "Установить приложение",
+    "installBannerTitle": "Используйте VRAP как мобильное приложение",
+    "installBannerSub": "Быстрый запуск с главного экрана без панели браузера.",
+    "iosHint": "iPhone / Safari: нажмите «Поделиться» → «На экран „Домой“».",
+    "installedBadge": "Приложение установлено"
   }
 }

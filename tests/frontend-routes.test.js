@@ -1270,3 +1270,74 @@ test('Static CSS/JS cache policy: unversioned URL always revalidates, versioned 
     assert.equal(versioned.headers.get('cache-control'), 'public, max-age=31536000, immutable');
   }
 });
+
+test('PWA manifest, service worker, offline shell, localized EN footer, walkRadiusM controls, nearby panel, and map focus toolbar', async (t) => {
+  const db = createSeededDb();
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  // 1. Dynamic /manifest.webmanifest across languages
+  const manLtRes = await fetch(`${srv.baseUrl}/manifest.webmanifest?lang=lt`);
+  assert.equal(manLtRes.status, 200);
+  assert.match(manLtRes.headers.get('content-type') || '', /application\/manifest\+json/i);
+  const manLt = await manLtRes.json();
+  assert.equal(manLt.display, 'standalone');
+  assert.equal(manLt.start_url, '/lt/?source=pwa');
+  assert.ok(Array.isArray(manLt.icons) && manLt.icons.length >= 3);
+  assert.ok(manLt.icons.some((i) => i.sizes === '192x192' && i.src === '/assets/icon-192.png'));
+  assert.ok(manLt.icons.some((i) => i.sizes === '512x512' && i.purpose === 'any'));
+  assert.ok(manLt.icons.some((i) => i.sizes === '512x512' && i.purpose === 'maskable'));
+  assert.ok(Array.isArray(manLt.shortcuts) && manLt.shortcuts.length >= 4);
+
+  const manEnRes = await fetch(`${srv.baseUrl}/manifest.webmanifest?lang=en`);
+  assert.equal(manEnRes.status, 200);
+  const manEn = await manEnRes.json();
+  assert.equal(manEn.start_url, '/en/?source=pwa');
+
+  // 2. Service worker served with no-cache and Scope /
+  const swRes = await fetch(`${srv.baseUrl}/sw.js`);
+  assert.equal(swRes.status, 200);
+  assert.equal(swRes.headers.get('cache-control'), 'no-cache');
+  assert.equal(swRes.headers.get('service-worker-allowed'), '/');
+  const swBody = await swRes.text();
+  assert.ok(swBody.includes("'/api/'") && swBody.includes('/offline.html'));
+
+  // 3. Offline page & assetlinks
+  const offRes = await fetch(`${srv.baseUrl}/offline.html`);
+  assert.equal(offRes.status, 200);
+  const offHtml = await offRes.text();
+  assert.ok(!/<script\b/i.test(offHtml), 'offline.html must stay script-free');
+
+  const assetLinksRes = await fetch(`${srv.baseUrl}/.well-known/assetlinks.json`);
+  assert.equal(assetLinksRes.status, 200);
+  assert.ok(Array.isArray(await assetLinksRes.json()));
+
+  // 4. EN footer is localized (no leftover Lithuanian strings in /en/ footer)
+  const enHtml = await (await fetch(`${srv.baseUrl}/en/`)).text();
+  assert.ok(enHtml.includes('href="/manifest.webmanifest?lang=en"'));
+  assert.ok(enHtml.includes('apple-touch-icon'));
+  for (const leakedLt of ['Mėnesiniai bilietai', 'Autobusų nuoma', 'Korupcijos prevencija', 'Viešieji pirkimai']) {
+    assert.ok(!enHtml.includes(leakedLt), `EN footer leaked untranslated Lithuanian string: ${leakedLt}`);
+  }
+  assert.ok(enHtml.includes('Monthly passes'));
+
+  // 5. Planner SSR renders walkRadiusM control, nearby-stops panel, map focus controls, and stop focus buttons
+  const planHtml = await (
+    await fetch(`${srv.baseUrl}/lt/?from=stop:ST_VILNIUS&to=stop:ST_NEMENCINE&date=2026-11-24&timeHm=07:30&walkRadiusM=1000`)
+  ).text();
+  assert.ok(planHtml.includes('id="walk-radius-select"'));
+  assert.ok(planHtml.includes('id="map-focus-controls"'));
+  assert.ok(planHtml.includes('id="map-focus-board"'));
+  assert.ok(planHtml.includes('id="nearby-stops-panel"'));
+  assert.ok(planHtml.includes('js-focus-stop-map'));
+  // Still zero inline scripts
+  for (const m of planHtml.matchAll(/<script\b([^>]*)>/gi)) {
+    assert.ok(/application\/(ld\+)?json|src="\/js\/app\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script: ${m[1]}`);
+  }
+});

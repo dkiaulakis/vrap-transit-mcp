@@ -143,7 +143,24 @@
     "mapLegendWalk": "Pėsčiomis / persėdimas",
     "mapStartLabel": "Pradžia · Įlipimas",
     "mapTransferLabel": "Persėdimo taškas",
-    "mapEndLabel": "Tikslas · Išlipimas"
+    "mapEndLabel": "Tikslas · Išlipimas",
+    "walkRadiusLabel": "Ėjimo spindulys",
+    "walkRadiusExact": "Tik ši stotelė (0 m)",
+    "walkRadiusOption": "Iki {meters} m",
+    "walkRadiusKmOption": "Iki {km} km",
+    "nearbyStopsTitle": "Gretimos stotelės (iki {radius}) ir kiti išvykimai",
+    "nearbyStopsSub": "Sujungtos paieškos gretimose stotelėse — spustelėkite, kad tiksliai pamatytumėte vietą žemėlapyje.",
+    "locateStopBtn": "Vieta žemėlapyje",
+    "mapFocusBoarding": "Įlipimo stotelė",
+    "mapFocusNearby": "Gretimos stotelės",
+    "mapFocusRoute": "Visas maršrutas",
+    "mapFocusDest": "Tikslo stotelė",
+    "nearbyBoardingBadge": "Gretima stotelė · {meters} m ({minutes} min.)",
+    "platformsCount": "{count} aikšt.",
+    "nearestStopMeta": "artimiausia st. {meters} m",
+    "settlementTypeLabel": "Gyvenvietė",
+    "streetTypeLabel": "Gatvė",
+    "openGoogleMaps": "Google Maps"
   },
   "routes": {
     "title": "Maršrutai ir stotelių tvarkaraščiai",
@@ -191,7 +208,9 @@
     "legendCurrent": "Pasirinkta stotelė",
     "legendSameName": "Kita to paties pavadinimo aikštelė",
     "legendNearby": "Artimiausia kaimyninė stotelė",
-    "qrPosterToggle": "Spausdinamas QR plakatas ir nuoroda"
+    "qrPosterToggle": "Spausdinamas QR plakatas ir nuoroda",
+    "colNextDepartures": "Artimiausi laikai",
+    "locateOnMap": "Žemėlapyje"
   },
   "info": {
     "title": "Keleivių informacija ir įmonės duomenys",
@@ -353,7 +372,22 @@
     "copyright": "© {year} SĮ „Vilniaus rajono autobusų parkas“. Visos teisės saugomos.",
     "colPassengers": "Keleiviams",
     "colCompany": "Įmonė ir paslaugos",
-    "colContacts": "Kontaktai ir DI"
+    "colContacts": "Kontaktai ir DI",
+    "links": {
+      "monthlyPasses": "Mėnesiniai bilietai",
+      "tariffs": "Tarifai (T3-410)",
+      "legal": "Teisinė informacija",
+      "ticketControl": "Keleivių kontrolė",
+      "busRental": "Autobusų nuoma",
+      "premisesRental": "Patalpų nuoma",
+      "aboutUs": "Apie mus",
+      "activityReports": "Veikla ir ataskaitos",
+      "euProjects": "Veiklos sritys (ES)",
+      "procurement": "Viešieji pirkimai",
+      "auctions": "Aukcionai",
+      "antiCorruption": "Korupcijos prevencija",
+      "careers": "Karjera"
+    }
   },
   "common": {
     "loading": "Kraunama...",
@@ -419,5 +453,12 @@
     "lostFoundCta": "Pranešti apie pamestą daiktą",
     "dispatchDesc": "Skubūs pranešimai apie autobusų vėlavimus, reisus ir autobusuose pamestus daiktus.",
     "officeDesc": "Mėnesiniai bilietai, autobusų ir patalpų nuoma, sutartys bei bendrieji įmonės klausimai."
+  },
+  "pwa": {
+    "installBtn": "Įdiegti programėlę",
+    "installBannerTitle": "Naudokite VRAP kaip telefono programėlę",
+    "installBannerSub": "Greitas startas iš pradinio ekrano be naršyklės juostų.",
+    "iosHint": "iPhone / Safari: paspauskite Bendrinti → „Pridėti prie pradinio ekrano“.",
+    "installedBadge": "Programėlė įdiegta"
   }
 }

@@ -1,0 +1,35 @@
+{
+  "appId": "lt.vrap.transit",
+  "appName": "VRAP Autobusai",
+  "webDir": "www",
+  "server": {
+    "url": "https://vrap.mpro.site/lt/?source=app",
+    "cleartext": false,
+    "allowNavigation": [
+      "vrap.mpro.site",
+      "tiles.openfreemap.org",
+      "judu.lt",
+      "www.openstreetmap.org",
+      "maps.google.com"
+    ]
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "backgroundColor": "#0E4D44",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#0E4D44"
+    }
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#F6F8F7"
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "backgroundColor": "#F6F8F7"
+  }
+}

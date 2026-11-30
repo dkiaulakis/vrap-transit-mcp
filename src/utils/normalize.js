@@ -40,6 +40,103 @@ export function normalizeText(input) {
     .trim();
 }
 
+const LT_PLACE_TYPE_TOKENS = new Set(['k', 'mstl', 'vs', 'g', 'st', 'pr', 'pl', 'al', 'skg']);
+
+function foldLithuanianToken(tok) {
+  const out = [];
+  if (!tok || tok.length < 4) return out;
+  if (tok.endsWith('eje') && tok.length >= 5) {
+    out.push(`${tok.slice(0, -2)}`);
+  }
+  if (tok.endsWith('oje') && tok.length >= 5) {
+    out.push(`${tok.slice(0, -3)}a`);
+  }
+  if (tok.endsWith('yje') && tok.length >= 5) {
+    out.push(`${tok.slice(0, -3)}ys`);
+  }
+  if (tok.endsWith('es')) {
+    out.push(tok.slice(0, -1));
+    out.push(`${tok.slice(0, -2)}is`);
+  }
+  if (tok.endsWith('os')) {
+    out.push(`${tok.slice(0, -2)}a`);
+  }
+  if (tok.endsWith('iu') && tok.length >= 5) {
+    out.push(`${tok.slice(0, -2)}iai`);
+    out.push(`${tok.slice(0, -2)}ys`);
+    out.push(`${tok.slice(0, -2)}is`);
+  }
+  if (tok.endsWith('io')) {
+    out.push(`${tok.slice(0, -2)}is`);
+    out.push(`${tok.slice(0, -2)}ius`);
+  }
+  if (tok.endsWith('as') && tok.length >= 5) {
+    out.push(tok.slice(0, -2));
+  }
+  if (tok.endsWith('u') && tok.length >= 5) {
+    out.push(`${tok.slice(0, -1)}ai`);
+    out.push(tok.slice(0, -1));
+  }
+  return out;
+}
+
+/**
+ * Expand normalized Lithuanian genitive/locative place queries into candidate nominative stems
+ * (e.g. "nemencineles k" -> ["nemencinele k", "nemencinelis k", "nemencineles", "nemencinele"]).
+ */
+export function expandLithuanianQueryVariants(normInput) {
+  const norm = normalizeText(normInput);
+  if (!norm) return [];
+  const tokens = norm.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return [];
+
+  const seen = new Set([norm]);
+  const variants = [];
+  const push = (str) => {
+    const clean = str.trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    variants.push(clean);
+  };
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    for (const repl of foldLithuanianToken(tokens[i])) {
+      const next = [...tokens];
+      next[i] = repl;
+      push(next.join(' '));
+    }
+  }
+
+  if (tokens.length >= 2 && LT_PLACE_TYPE_TOKENS.has(tokens[tokens.length - 1])) {
+    const baseTokens = tokens.slice(0, -1);
+    push(baseTokens.join(' '));
+    for (let i = 0; i < baseTokens.length; i += 1) {
+      for (const repl of foldLithuanianToken(baseTokens[i])) {
+        const next = [...baseTokens];
+        next[i] = repl;
+        push(next.join(' '));
+      }
+    }
+  }
+
+  return variants.slice(0, 12);
+}
+
+/** Natural sort comparator for transit route numbers (e.g. 14, 144, 144-2, 212A-2). */
+export function naturalRouteSort(a, b) {
+  const ra = typeof a === 'string' ? a : a?.route_short_name ?? a?.routeShortName ?? '';
+  const rb = typeof b === 'string' ? b : b?.route_short_name ?? b?.routeShortName ?? '';
+  const ma = String(ra).match(/^(\d+)(.*)$/);
+  const mb = String(rb).match(/^(\d+)(.*)$/);
+  if (ma && mb) {
+    const na = Number.parseInt(ma[1], 10);
+    const nb = Number.parseInt(mb[1], 10);
+    if (na !== nb) return na - nb;
+    return ma[2].localeCompare(mb[2]);
+  }
+  return String(ra).localeCompare(String(rb));
+}
+
 /** Convert GTFS "HH:MM:SS" (including >=24:00:00) to integer seconds since midnight. */
 export function parseGtfsTimeSec(hms) {
   if (!hms) return null;

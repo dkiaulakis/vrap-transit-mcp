@@ -1,5 +1,7 @@
 import {
+  expandLithuanianQueryVariants,
   normalizeText,
+  naturalRouteSort,
   parseGtfsTimeSec,
   formatSecToHm,
   haversineKm,
@@ -8,8 +10,12 @@ import {
 
 const WALK_SPEED_M_PER_MIN = 75; // 4.5 km/h
 const MIN_RC_WALK_MIN = 2;
+const DEFAULT_WALK_RADIUS_M = 1000;
+const MAX_WALK_RADIUS_M = 3000;
+const SAME_STOP_ZERO_WALK_KM = 0.15;
+const MAX_NEARBY_BOARDING_STOPS = 18;
 const MAX_RC_STOP_RADIUS_KM = 3.0;
-const MAX_RC_BOARDING_STOPS = 10;
+const MAX_RC_BOARDING_STOPS = 12;
 const MIN_TRANSFER_SEC = 4 * 60; // 4 min
 const MAX_TRANSFER_SEC = 45 * 60; // 45 min
 const MAX_TRANSFER_WALK_KM = 0.35; // 350 m
@@ -18,8 +24,20 @@ const VALID_STOPOVER_MINS = new Set([0, 15, 30, 60]);
 const MAX_SHAPE_POINTS = 120;
 const CITY_CONNECTOR_AGENCY_ID = 'judu_vilnius';
 const INTERMODAL_RANK_PENALTY_SEC = 180;
+const MIN_TRANSFER_TIME_SAVING_SEC = 10 * 60;
+const TRANSFER_RANK_PENALTY_SEC = 8 * 60;
+const MIRROR_ROUTE_DIST_KM = 0.12;
+const MIRROR_TIME_TOLERANCE_SEC = 120;
 const NEARBY_JUDU_STOP_RADIUS_KM = 0.30;
 const MAX_FALLBACK_LOOKAHEAD_DAYS = 7;
+
+/** Clamp requested walking radius (in meters) to [0..3000], defaulting to 1000 m. */
+export function normalizeWalkRadiusM(raw) {
+  if (raw === undefined || raw === null || raw === '') return DEFAULT_WALK_RADIUS_M;
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return DEFAULT_WALK_RADIUS_M;
+  return Math.max(0, Math.min(MAX_WALK_RADIUS_M, Math.round(num)));
+}
 
 const DEFAULT_TARIFF_RULE = {
   code: 'T3-410',
@@ -78,50 +96,105 @@ function parseDateParts(dateStr) {
   return { yyyymmdd, yyyyMmDd, weekdayCol, dayType };
 }
 
-function attachNearbyJuduStops(db, place) {
+function attachNearbyWalkableStops(db, place, opts = {}) {
   if (!place || !Array.isArray(place.boardingStops) || place.boardingStops.length === 0) return place;
-  const anchor = place.boardingStops[0];
-  const latDelta = NEARBY_JUDU_STOP_RADIUS_KM / 111.0 + 0.001;
-  const lonDelta =
-    NEARBY_JUDU_STOP_RADIUS_KM / (111.0 * Math.max(0.2, Math.cos((anchor.lat * Math.PI) / 180))) + 0.002;
-  const nearbyJudu = db
+  const radiusKm = normalizeWalkRadiusM(opts.walkRadiusM) / 1000;
+  const queryRadiusKm = Math.max(radiusKm, NEARBY_JUDU_STOP_RADIUS_KM);
+  const anchorLat = Number.isFinite(place.lat) ? place.lat : place.boardingStops[0].lat;
+  const anchorLon = Number.isFinite(place.lon) ? place.lon : place.boardingStops[0].lon;
+  const anchorStopId = opts.anchorStopId || null;
+
+  // Keep only same-name platforms within walk radius (or adjacent <= 150 m when anchored to a specific platform).
+  // For plain-name stop queries (no specific stop:<id>), keep all same-name platforms with real walk estimates.
+  const keptPrimary = [];
+  for (const bs of place.boardingStops) {
+    const distKm = bs.stopId === anchorStopId ? 0 : haversineKm(anchorLat, anchorLon, bs.lat, bs.lon);
+    const distanceM = Math.round(distKm * 1000);
+    const isAdjacent = distKm <= SAME_STOP_ZERO_WALK_KM;
+    const withinUserRadius = distKm <= Math.max(radiusKm, SAME_STOP_ZERO_WALK_KM);
+    if (anchorStopId && !withinUserRadius) continue;
+    if (!anchorStopId && radiusKm > 0 && distKm > Math.max(radiusKm, 0.85)) continue;
+    const walkMinutes = anchorStopId
+      ? (isAdjacent ? 0 : calcWalkMinutes(distKm, false))
+      : (distKm <= 0.45 ? 0 : calcWalkMinutes(distKm, false));
+    keptPrimary.push({
+      ...bs,
+      distanceKm: round2(distKm),
+      distanceM,
+      walkMinutes,
+      walkSec: walkMinutes * 60,
+      isNearbyAlternate: !isAdjacent && (Boolean(anchorStopId) || distKm > 0.45)
+    });
+  }
+
+  const primaryIds = new Set(keptPrimary.map((s) => s.stopId));
+  const latDelta = queryRadiusKm / 111.0 + 0.002;
+  const lonDelta = queryRadiusKm / (111.0 * Math.max(0.2, Math.cos((anchorLat * Math.PI) / 180))) + 0.003;
+  const nearbyRows = db
     .prepare(`
       SELECT stop_id, stop_name, norm_name, stop_lat, stop_lon
       FROM stops
-      WHERE stop_id LIKE 'judu_%'
-        AND stop_lat BETWEEN ? AND ?
+      WHERE stop_lat BETWEEN ? AND ?
         AND stop_lon BETWEEN ? AND ?
     `)
-    .all(anchor.lat - latDelta, anchor.lat + latDelta, anchor.lon - lonDelta, anchor.lon + lonDelta);
+    .all(anchorLat - latDelta, anchorLat + latDelta, anchorLon - lonDelta, anchorLon + lonDelta);
 
-  const seenIds = new Set(place.stopIds);
-  for (const s of nearbyJudu) {
-    if (seenIds.has(s.stop_id)) continue;
-    const distKm = haversineKm(anchor.lat, anchor.lon, s.stop_lat, s.stop_lon);
-    if (distKm > NEARBY_JUDU_STOP_RADIUS_KM) continue;
-    seenIds.add(s.stop_id);
-    const walkMinutes = calcWalkMinutes(distKm, false);
-    place.stopIds.push(s.stop_id);
-    if (Array.isArray(place.stops)) place.stops.push(s);
-    place.boardingStops.push({
-      stopId: s.stop_id,
-      stopName: s.stop_name,
-      normName: s.norm_name,
-      lat: s.stop_lat,
-      lon: s.stop_lon,
-      distanceKm: round2(distKm),
-      distanceM: Math.round(distKm * 1000),
-      walkMinutes,
-      walkSec: walkMinutes * 60
+  const nearbyStopsToAdd = [];
+  for (const s of nearbyRows) {
+    if (primaryIds.has(s.stop_id)) continue;
+    const distKm = haversineKm(anchorLat, anchorLon, s.stop_lat, s.stop_lon);
+    const isJudu = String(s.stop_id).startsWith('judu_');
+    const maxAllowedKm = isJudu ? Math.max(radiusKm, NEARBY_JUDU_STOP_RADIUS_KM) : radiusKm;
+    if (distKm > maxAllowedKm + 1e-6) continue;
+    if (s.norm_name === place.normName && anchorStopId && distKm > SAME_STOP_ZERO_WALK_KM && distKm > radiusKm) {
+      continue;
+    }
+    const isZeroWalk = distKm <= SAME_STOP_ZERO_WALK_KM && s.norm_name === place.normName;
+    const walkMinutes = isZeroWalk ? 0 : calcWalkMinutes(distKm, false);
+    nearbyStopsToAdd.push({
+      raw: s,
+      boarding: {
+        stopId: s.stop_id,
+        stopName: s.stop_name,
+        normName: s.norm_name,
+        lat: s.stop_lat,
+        lon: s.stop_lon,
+        distanceKm: round2(distKm),
+        distanceM: Math.round(distKm * 1000),
+        walkMinutes,
+        walkSec: walkMinutes * 60,
+        isNearbyAlternate: !isZeroWalk
+      }
     });
+  }
+
+  nearbyStopsToAdd.sort((a, b) => a.boarding.distanceM - b.boarding.distanceM);
+  const cappedNearby = nearbyStopsToAdd.slice(0, Math.max(0, MAX_NEARBY_BOARDING_STOPS - keptPrimary.length));
+
+  const finalBoarding = [...keptPrimary, ...cappedNearby.map((n) => n.boarding)];
+  finalBoarding.sort((a, b) => a.distanceM - b.distanceM);
+
+  place.boardingStops = finalBoarding;
+  place.stopIds = finalBoarding.map((s) => s.stopId);
+  if (Array.isArray(place.stops)) {
+    const keptSet = new Set(place.stopIds);
+    const byId = new Map(place.stops.filter((s) => keptSet.has(s.stop_id)).map((s) => [s.stop_id, s]));
+    for (const n of cappedNearby) {
+      if (!byId.has(n.raw.stop_id)) byId.set(n.raw.stop_id, n.raw);
+    }
+    place.stops = Array.from(byId.values());
   }
   return place;
 }
 
-function buildPlaceFromStopGroup(stopsGroup) {
-  const primary = stopsGroup[0];
-  const lat = stopsGroup.reduce((s, r) => s + r.stop_lat, 0) / stopsGroup.length;
-  const lon = stopsGroup.reduce((s, r) => s + r.stop_lon, 0) / stopsGroup.length;
+function buildPlaceFromStopGroup(stopsGroup, anchorStop = null) {
+  const primary = anchorStop || stopsGroup[0];
+  const lat = anchorStop
+    ? anchorStop.stop_lat
+    : stopsGroup.reduce((s, r) => s + r.stop_lat, 0) / stopsGroup.length;
+  const lon = anchorStop
+    ? anchorStop.stop_lon
+    : stopsGroup.reduce((s, r) => s + r.stop_lon, 0) / stopsGroup.length;
   return {
     kind: 'stop',
     id: `stop:${primary.stop_id}`,
@@ -146,9 +219,12 @@ function buildPlaceFromStopGroup(stopsGroup) {
   };
 }
 
-function buildPlaceFromRc(db, rcRow) {
-  const latDelta = MAX_RC_STOP_RADIUS_KM / 111.0 + 0.005;
-  const lonDelta = MAX_RC_STOP_RADIUS_KM / (111.0 * Math.cos((rcRow.lat * Math.PI) / 180)) + 0.005;
+function buildPlaceFromRc(db, rcRow, opts = {}) {
+  const requestedRadiusM = normalizeWalkRadiusM(opts.walkRadiusM);
+  const effectiveRadiusKm = requestedRadiusM > 0 ? Math.min(MAX_RC_STOP_RADIUS_KM, Math.max(requestedRadiusM / 1000, 0.5)) : 0.6;
+  const searchRadiusKm = MAX_RC_STOP_RADIUS_KM;
+  const latDelta = searchRadiusKm / 111.0 + 0.005;
+  const lonDelta = searchRadiusKm / (111.0 * Math.max(0.2, Math.cos((rcRow.lat * Math.PI) / 180))) + 0.005;
 
   const nearbyStops = db
     .prepare(`
@@ -159,7 +235,7 @@ function buildPlaceFromRc(db, rcRow) {
     `)
     .all(rcRow.lat - latDelta, rcRow.lat + latDelta, rcRow.lon - lonDelta, rcRow.lon + lonDelta);
 
-  const candidates = nearbyStops
+  const measured = nearbyStops
     .map((s) => {
       const distanceKm = haversineKm(rcRow.lat, rcRow.lon, s.stop_lat, s.stop_lon);
       const walkMinutes = calcWalkMinutes(distanceKm, true);
@@ -175,9 +251,11 @@ function buildPlaceFromRc(db, rcRow) {
         walkSec: walkMinutes * 60
       };
     })
-    .filter((s) => s.distanceKm <= MAX_RC_STOP_RADIUS_KM)
-    .sort((a, b) => a.distanceM - b.distanceM)
-    .slice(0, MAX_RC_BOARDING_STOPS);
+    .filter((s) => s.distanceKm <= searchRadiusKm)
+    .sort((a, b) => a.distanceM - b.distanceM);
+
+  const withinRadius = measured.filter((s) => s.distanceKm <= effectiveRadiusKm + 1e-6);
+  const candidates = (withinRadius.length > 0 ? withinRadius : measured.slice(0, 4)).slice(0, MAX_RC_BOARDING_STOPS);
 
   const nearestId = rcRow.nearest_stop_id || candidates[0]?.stopId || null;
 
@@ -290,25 +368,44 @@ function lookupRcByNorm(db, norm) {
     .get(`${norm}%`);
 }
 
+function resolvePlainPlaceByNorm(db, norm, walkRadiusM) {
+  const exactStop = db
+    .prepare('SELECT stop_id, stop_name, norm_name, stop_lat, stop_lon FROM stops WHERE norm_name = ?')
+    .all(norm);
+  if (exactStop.length > 0) return attachNearbyWalkableStops(db, buildPlaceFromStopGroup(exactStop), { walkRadiusM });
+
+  const exactRc = db.prepare('SELECT * FROM rc_addresses WHERE norm_label = ? LIMIT 1').get(norm);
+  if (exactRc) return buildPlaceFromRc(db, exactRc, { walkRadiusM });
+
+  const prefixStops = lookupStopsByNorm(db, norm);
+  if (prefixStops.length > 0) return attachNearbyWalkableStops(db, buildPlaceFromStopGroup(prefixStops), { walkRadiusM });
+
+  const prefixRc = lookupRcByNorm(db, norm);
+  if (prefixRc) return buildPlaceFromRc(db, prefixRc, { walkRadiusM });
+
+  return null;
+}
+
 /**
  * Resolve a place query or object ('stop:<id>', 'rc:<id>', plain text, or { stopId/rcId/query })
  * across GTFS stops (grouped across directions by norm_name) and RC addresses.
  */
-export function resolvePlace(db, queryOrObj) {
+export function resolvePlace(db, queryOrObj, opts = {}) {
   if (!queryOrObj) return null;
+  const walkRadiusM = normalizeWalkRadiusM(opts.walkRadiusM);
 
   if (typeof queryOrObj === 'object') {
     if (queryOrObj.stopId || (queryOrObj.type === 'stop' && queryOrObj.id)) {
-      return resolvePlace(db, `stop:${queryOrObj.stopId || queryOrObj.id}`);
+      return resolvePlace(db, `stop:${queryOrObj.stopId || queryOrObj.id}`, opts);
     }
     if (queryOrObj.rcId || (queryOrObj.type === 'rc' && queryOrObj.id)) {
-      return resolvePlace(db, `rc:${queryOrObj.rcId || queryOrObj.id}`);
+      return resolvePlace(db, `rc:${queryOrObj.rcId || queryOrObj.id}`, opts);
     }
     if (typeof queryOrObj.query === 'string') {
-      return resolvePlace(db, queryOrObj.query);
+      return resolvePlace(db, queryOrObj.query, opts);
     }
     if (typeof queryOrObj.name === 'string') {
-      return resolvePlace(db, queryOrObj.name);
+      return resolvePlace(db, queryOrObj.name, opts);
     }
     return null;
   }
@@ -325,7 +422,12 @@ export function resolvePlace(db, queryOrObj) {
     const grouped = db
       .prepare('SELECT stop_id, stop_name, norm_name, stop_lat, stop_lon FROM stops WHERE norm_name = ?')
       .all(row.norm_name);
-    return attachNearbyJuduStops(db, buildPlaceFromStopGroup(grouped.length > 0 ? grouped : [row]));
+    const orderedGroup = grouped.length > 0 ? [row, ...grouped.filter((g) => g.stop_id !== row.stop_id)] : [row];
+    return attachNearbyWalkableStops(
+      db,
+      buildPlaceFromStopGroup(orderedGroup, row),
+      { walkRadiusM, anchorStopId: row.stop_id }
+    );
   }
 
   if (raw === 'hub:vilnius') {
@@ -336,31 +438,30 @@ export function resolvePlace(db, queryOrObj) {
   if (raw.startsWith('rc:')) {
     const rcId = raw.slice(3).trim();
     const row = db.prepare('SELECT * FROM rc_addresses WHERE rc_id = ?').get(rcId);
-    return row ? buildPlaceFromRc(db, row) : null;
+    return row ? buildPlaceFromRc(db, row, { walkRadiusM }) : null;
   }
 
   const norm = normalizeText(raw);
   if (!norm) return null;
 
-  // Prefer exact stop match, then Vilnius city multi-hub anchor, then exact RC, then prefix/substring
+  // Prefer exact stop match, then Vilnius city multi-hub anchor, then exact RC, then prefix
   const exactStop = db
     .prepare('SELECT stop_id, stop_name, norm_name, stop_lat, stop_lon FROM stops WHERE norm_name = ?')
     .all(norm);
-  if (exactStop.length > 0) return attachNearbyJuduStops(db, buildPlaceFromStopGroup(exactStop));
+  if (exactStop.length > 0) return attachNearbyWalkableStops(db, buildPlaceFromStopGroup(exactStop), { walkRadiusM });
 
   if (isVilniusCityQuery(raw, norm)) {
     const hub = resolveVilniusCityHub(db);
     if (hub) return hub;
   }
 
-  const exactRc = db.prepare('SELECT * FROM rc_addresses WHERE norm_label = ? LIMIT 1').get(norm);
-  if (exactRc) return buildPlaceFromRc(db, exactRc);
+  const primaryHit = resolvePlainPlaceByNorm(db, norm, walkRadiusM);
+  if (primaryHit) return primaryHit;
 
-  const prefixStops = lookupStopsByNorm(db, norm);
-  if (prefixStops.length > 0) return attachNearbyJuduStops(db, buildPlaceFromStopGroup(prefixStops));
-
-  const prefixRc = lookupRcByNorm(db, norm);
-  if (prefixRc) return buildPlaceFromRc(db, prefixRc);
+  for (const variant of expandLithuanianQueryVariants(norm)) {
+    const variantHit = resolvePlainPlaceByNorm(db, variant, walkRadiusM);
+    if (variantHit) return variantHit;
+  }
 
   const subStop = db
     .prepare('SELECT stop_id, stop_name, norm_name, stop_lat, stop_lon FROM stops WHERE norm_name LIKE ? LIMIT 1')
@@ -369,13 +470,13 @@ export function resolvePlace(db, queryOrObj) {
     const grouped = db
       .prepare('SELECT stop_id, stop_name, norm_name, stop_lat, stop_lon FROM stops WHERE norm_name = ?')
       .all(subStop.norm_name);
-    return attachNearbyJuduStops(db, buildPlaceFromStopGroup(grouped.length > 0 ? grouped : [subStop]));
+    return attachNearbyWalkableStops(db, buildPlaceFromStopGroup(grouped.length > 0 ? grouped : [subStop]), { walkRadiusM });
   }
 
   const subRc = db
     .prepare('SELECT * FROM rc_addresses WHERE norm_label LIKE ? ORDER BY length(norm_label) ASC LIMIT 1')
     .get(`%${norm}%`);
-  return subRc ? buildPlaceFromRc(db, subRc) : null;
+  return subRc ? buildPlaceFromRc(db, subRc, { walkRadiusM }) : null;
 }
 
 /**
@@ -507,8 +608,9 @@ function findDirectSegmentCandidates(db, fromPlace, toPlace, activeServices, tar
     LIMIT ?
   `;
 
-  const rows = db.prepare(sql).all(...fromIds, ...toIds, ...activeServices, timeBound, maxCandidates * 3);
-  const results = [];
+  const sqlLimit = Math.max(maxCandidates * 16, 200);
+  const rows = db.prepare(sql).all(...fromIds, ...toIds, ...activeServices, timeBound, sqlLimit);
+  const bestByTrip = new Map();
 
   for (const row of rows) {
     const startWalk = fromMap.get(row.from_stop_id);
@@ -521,7 +623,7 @@ function findDirectSegmentCandidates(db, fromPlace, toPlace, activeServices, tar
     if (mode === 'depart_at' && itineraryStartSec < targetSec) continue;
     if (mode === 'arrive_by' && itineraryEndSec > targetSec) continue;
 
-    results.push({
+    const cand = {
       transfers: 0,
       startSec: itineraryStartSec,
       endSec: itineraryEndSec,
@@ -529,10 +631,28 @@ function findDirectSegmentCandidates(db, fromPlace, toPlace, activeServices, tar
       endWalk,
       transitLegs: [row],
       transferInfo: null
-    });
+    };
+    const prev = bestByTrip.get(row.trip_id);
+    if (!prev) {
+      bestByTrip.set(row.trip_id, cand);
+      continue;
+    }
+    const candBetter =
+      mode === 'depart_at'
+        ? cand.endSec < prev.endSec ||
+          (cand.endSec === prev.endSec &&
+            (cand.startWalk.distanceM + cand.endWalk.distanceM < prev.startWalk.distanceM + prev.endWalk.distanceM ||
+              (cand.startWalk.distanceM + cand.endWalk.distanceM === prev.startWalk.distanceM + prev.endWalk.distanceM &&
+                cand.startSec > prev.startSec)))
+        : cand.startSec > prev.startSec ||
+          (cand.startSec === prev.startSec &&
+            (cand.startWalk.distanceM + cand.endWalk.distanceM < prev.startWalk.distanceM + prev.endWalk.distanceM ||
+              (cand.startWalk.distanceM + cand.endWalk.distanceM === prev.startWalk.distanceM + prev.endWalk.distanceM &&
+                cand.endSec < prev.endSec)));
+    if (candBetter) bestByTrip.set(row.trip_id, cand);
   }
 
-  return results;
+  return Array.from(bestByTrip.values());
 }
 
 function countWindowStopTimes(db, stopIds, activeServices, minSec, maxSec, col) {
@@ -601,7 +721,7 @@ function findOneTransferSegmentCandidates(
           AND a.departure_sec BETWEEN ? AND ?
           AND COALESCE(a.pickup_type, 0) != 1
         ORDER BY a.departure_sec ${orderDir}
-        LIMIT 120
+        LIMIT 180
       `)
       .all(...fromIds, ...activeServices, minSec, maxDep1);
 
@@ -737,7 +857,7 @@ function findOneTransferSegmentCandidates(
           AND b.arrival_sec BETWEEN ? AND ?
           AND COALESCE(b.drop_off_type, 0) != 1
         ORDER BY b.arrival_sec ${orderDir}
-        LIMIT 120
+        LIMIT 180
       `)
       .all(...toIds, ...activeServices, minArr2, maxSec);
 
@@ -858,37 +978,226 @@ function findOneTransferSegmentCandidates(
     }
   }
 
-  return sortAndDedupeSegmentCandidates(results, mode, maxCandidates * 3);
+  return sortAndDedupeSegmentCandidates(results, mode, maxCandidates * 3, stopsIndex);
 }
 
-function sortAndDedupeSegmentCandidates(candidates, mode, limit = 12) {
-  const sorted = [...candidates].sort((a, b) => {
-    const penA = isIntermodalSegment(a) ? INTERMODAL_RANK_PENALTY_SEC : 0;
-    const penB = isIntermodalSegment(b) ? INTERMODAL_RANK_PENALTY_SEC : 0;
-    if (mode === 'depart_at') {
-      return (
-        a.endSec + penA - (b.endSec + penB) ||
-        a.transfers - b.transfers ||
-        b.startSec - a.startSec
-      );
+function baseRouteKey(shortName) {
+  return String(shortName || '')
+    .replace(/-\d+$/, '')
+    .trim()
+    .toUpperCase();
+}
+
+function hasVariantSuffix(shortName) {
+  return /-\d+$/.test(String(shortName || '').trim());
+}
+
+function describeSegmentCandidate(seg, stopsIndex) {
+  const firstLeg = seg.transitLegs[0];
+  const lastLeg = seg.transitLegs[seg.transitLegs.length - 1];
+  const fStop = stopsIndex?.byId?.get(firstLeg?.from_stop_id);
+  const lStop = stopsIndex?.byId?.get(lastLeg?.to_stop_id);
+  const startWalkM = seg.startWalk?.distanceM || 0;
+  const endWalkM = seg.endWalk?.distanceM || 0;
+  const xferWalkM = seg.transferInfo?.distanceM || 0;
+  const totalWalkM = startWalkM + endWalkM + xferWalkM;
+  const xferSameStop = seg.transferInfo
+    ? seg.transferInfo.fromStop?.norm_name === seg.transferInfo.toStop?.norm_name
+    : true;
+  return {
+    raw: seg,
+    transfers: seg.transfers || 0,
+    startSec: seg.startSec,
+    endSec: seg.endSec,
+    startWalkM,
+    startWalkSec: seg.startWalk?.walkSec || 0,
+    endWalkSec: seg.endWalk?.walkSec || 0,
+    totalWalkM,
+    xferSameStop,
+    waitSec: seg.transferInfo?.waitSec || 0,
+    intermodal: isIntermodalSegment(seg),
+    tripKey: seg.transitLegs.map((l) => l.trip_id).join('>'),
+    firstTripId: firstLeg?.trip_id || '',
+    secondRouteKey: seg.transitLegs[1] ? baseRouteKey(seg.transitLegs[1].route_short_name) : '',
+    baseRoutes: seg.transitLegs.map((l) => baseRouteKey(l.route_short_name)).join('>'),
+    hasSuffixScore: seg.transitLegs.reduce((acc, l) => acc + (hasVariantSuffix(l.route_short_name) ? 1 : 0), 0),
+    firstDepSec: firstLeg?.departure_sec ?? seg.startSec,
+    lastArrSec: lastLeg?.arrival_sec ?? seg.endSec,
+    firstLat: seg.startWalk?.lat ?? fStop?.stop_lat ?? null,
+    firstLon: seg.startWalk?.lon ?? fStop?.stop_lon ?? null,
+    lastLat: seg.endWalk?.lat ?? lStop?.stop_lat ?? null,
+    lastLon: seg.endWalk?.lon ?? lStop?.stop_lon ?? null,
+  };
+}
+
+function describeItinerary(itin) {
+  const busLegs = (itin.legs || []).filter((l) => l.mode === 'bus');
+  const firstBus = busLegs[0];
+  const lastBus = busLegs[busLegs.length - 1];
+  const firstStop = firstBus?.stops?.[0];
+  const lastStop = lastBus?.stops?.[lastBus.stops.length - 1];
+  const walkLegs = (itin.legs || []).filter((l) => l.mode === 'walk' || l.mode === 'transfer');
+  const totalWalkM = walkLegs.reduce((acc, l) => acc + Math.round((l.distanceKm || 0) * 1000), 0);
+  const startWalkM = itin.boardingStopMeta?.distanceM || 0;
+  return {
+    raw: itin,
+    transfers: itin.transfers || 0,
+    startSec: itin.departureSec,
+    endSec: itin.arrivalSec,
+    startWalkM,
+    startWalkSec: (itin.boardingStopMeta?.walkMinutes || 0) * 60,
+    endWalkSec: 0,
+    totalWalkM,
+    xferSameStop: true,
+    waitSec: 0,
+    intermodal: Boolean(itin.includesCityConnector),
+    tripKey: busLegs.map((l) => l.tripId).join('>'),
+    firstTripId: firstBus?.tripId || '',
+    secondRouteKey: busLegs[1] ? baseRouteKey(busLegs[1].routeShortName) : '',
+    baseRoutes: busLegs.map((l) => baseRouteKey(l.routeShortName)).join('>'),
+    hasSuffixScore: busLegs.reduce((acc, l) => acc + (hasVariantSuffix(l.routeShortName) ? 1 : 0), 0),
+    firstDepSec: firstBus?.departureSec ?? itin.departureSec,
+    lastArrSec: lastBus?.arrivalSec ?? itin.arrivalSec,
+    firstLat: itin.boardingStopMeta?.lat ?? firstStop?.lat ?? null,
+    firstLon: itin.boardingStopMeta?.lon ?? firstStop?.lon ?? null,
+    lastLat: itin.alightingStopMeta?.lat ?? lastStop?.lat ?? null,
+    lastLon: itin.alightingStopMeta?.lon ?? lastStop?.lon ?? null,
+  };
+}
+
+function computeDescCost(d, mode) {
+  const anchor = mode === 'depart_at' ? d.endSec : -d.startSec;
+  const xferPen = d.transfers * TRANSFER_RANK_PENALTY_SEC;
+  const interPen = d.intermodal ? INTERMODAL_RANK_PENALTY_SEC : 0;
+  const walkPen = Math.round(d.totalWalkM * 0.45);
+  return anchor + xferPen + interPen + walkPen;
+}
+
+function isBetterSameTripCandidate(cand, prev, mode) {
+  if (mode === 'depart_at' && cand.endSec !== prev.endSec) return cand.endSec < prev.endSec;
+  if (mode === 'arrive_by' && cand.startSec !== prev.startSec) return cand.startSec > prev.startSec;
+  if (cand.totalWalkM !== prev.totalWalkM) return cand.totalWalkM < prev.totalWalkM;
+  if (cand.xferSameStop !== prev.xferSameStop) return cand.xferSameStop;
+  const idealWait = 7 * 60;
+  return Math.abs(cand.waitSec - idealWait) < Math.abs(prev.waitSec - idealWait);
+}
+
+function isMirrorPair(a, b) {
+  if (a.transfers !== b.transfers || a.baseRoutes !== b.baseRoutes) return false;
+  if (Math.abs(a.firstDepSec - b.firstDepSec) > MIRROR_TIME_TOLERANCE_SEC) return false;
+  if (Math.abs(a.lastArrSec - b.lastArrSec) > MIRROR_TIME_TOLERANCE_SEC) return false;
+  if (a.firstLat == null || b.firstLat == null || a.lastLat == null || b.lastLat == null) return false;
+  return (
+    haversineKm(a.firstLat, a.firstLon, b.firstLat, b.firstLon) <= MIRROR_ROUTE_DIST_KM &&
+    haversineKm(a.lastLat, a.lastLon, b.lastLat, b.lastLon) <= MIRROR_ROUTE_DIST_KM
+  );
+}
+
+function isBetterMirrorRepresentative(cand, prev, mode) {
+  if (cand.hasSuffixScore !== prev.hasSuffixScore) return cand.hasSuffixScore < prev.hasSuffixScore;
+  if (cand.totalWalkM !== prev.totalWalkM) return cand.totalWalkM < prev.totalWalkM;
+  return mode === 'depart_at' ? cand.endSec < prev.endSec : cand.startSec > prev.startSec;
+}
+
+function doesParetoDominate(a, b, aIdx, bIdx, mode) {
+  if (a.transfers < b.transfers) {
+    return a.startSec >= b.startSec - 120 && a.endSec <= b.endSec + MIN_TRANSFER_TIME_SAVING_SEC;
+  }
+  if (a.transfers > b.transfers) return false;
+  if (a.startSec < b.startSec || a.endSec > b.endSec) return false;
+  // Never let a >150m remote-stop departure prune a 0m door-step direct bus unless it actually arrives earlier
+  if (a.transfers === 0 && b.transfers === 0 && a.startWalkM > 150 && b.startWalkM <= 150 && a.endSec >= b.endSec) {
+    return false;
+  }
+  if (a.startSec > b.startSec || a.endSec < b.endSec) return true;
+  if (a.totalWalkM !== b.totalWalkM) return a.totalWalkM < b.totalWalkM;
+  const costA = computeDescCost(a, mode);
+  const costB = computeDescCost(b, mode);
+  if (costA !== costB) return costA < costB;
+  return aIdx < bIdx;
+}
+
+function pruneAndRankDescriptors(descriptors, mode, limit) {
+  if (descriptors.length === 0) return [];
+
+  // 1. Collapse exact same-trip / same-(trip1,trip2) variants to the single best stop pair
+  const bestByTrip = new Map();
+  for (const d of descriptors) {
+    const prev = bestByTrip.get(d.tripKey);
+    if (!prev || isBetterSameTripCandidate(d, prev, mode)) {
+      bestByTrip.set(d.tripKey, d);
     }
-    return (
-      b.startSec - penB - (a.startSec - penA) ||
-      a.transfers - b.transfers ||
-      a.endSec - b.endSec
-    );
+  }
+  let pool = Array.from(bestByTrip.values());
+
+  // 2. Prune irrational transfers off a direct trip and cap 1-transfer branching per origin trip
+  const bestDirectByFirstTrip = new Map();
+  for (const d of pool) {
+    if (d.transfers === 0 && d.firstTripId) {
+      const prev = bestDirectByFirstTrip.get(d.firstTripId);
+      if (!prev || (mode === 'depart_at' ? d.endSec < prev.endSec : d.startSec > prev.startSec)) {
+        bestDirectByFirstTrip.set(d.firstTripId, d);
+      }
+    }
+  }
+  pool = pool.filter((d) => {
+    if (d.transfers > 0 && d.firstTripId) {
+      const direct = bestDirectByFirstTrip.get(d.firstTripId);
+      if (direct) {
+        if (mode === 'depart_at' && direct.endSec <= d.endSec + MIN_TRANSFER_TIME_SAVING_SEC) return false;
+        if (mode === 'arrive_by' && direct.startSec >= d.startSec - MIN_TRANSFER_TIME_SAVING_SEC) return false;
+      }
+    }
+    return true;
   });
 
-  const seen = new Set();
-  const out = [];
-  for (const c of sorted) {
-    const key = c.transitLegs.map((l) => `${l.trip_id}:${l.from_seq}-${l.to_seq}`).join('|');
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(c);
-    if (out.length >= limit) break;
+  // 3. Sort before mirror & Pareto pruning so best representatives come first
+  pool.sort((a, b) => {
+    const c = computeDescCost(a, mode) - computeDescCost(b, mode);
+    if (c !== 0) return c;
+    if (a.transfers !== b.transfers) return a.transfers - b.transfers;
+    return mode === 'depart_at' ? b.startSec - a.startSec : a.endSec - b.endSec;
+  });
+
+  // 4. Collapse GTFS route-variant mirrors (e.g. 144 vs 144-2 at identical spot & time)
+  const demirrored = [];
+  for (const d of pool) {
+    const matchIdx = demirrored.findIndex((k) => isMirrorPair(k, d));
+    if (matchIdx < 0) {
+      demirrored.push(d);
+    } else if (isBetterMirrorRepresentative(d, demirrored[matchIdx], mode)) {
+      demirrored[matchIdx] = d;
+    }
   }
-  return out;
+
+  // 5. General Pareto time-rationality pruning
+  const rational = demirrored.filter(
+    (b, bIdx) => !demirrored.some((a, aIdx) => aIdx !== bIdx && doesParetoDominate(a, b, aIdx, bIdx, mode))
+  );
+
+  // 6. Cap >2 transfer branches on the same firstTripId to at most 2 distinct second routes
+  const kept = [];
+  const xferRoutesByFirstTrip = new Map();
+  for (const d of rational) {
+    if (d.transfers > 0 && d.firstTripId) {
+      let seenSecond = xferRoutesByFirstTrip.get(d.firstTripId);
+      if (!seenSecond) {
+        seenSecond = new Set();
+        xferRoutesByFirstTrip.set(d.firstTripId, seenSecond);
+      }
+      if (!seenSecond.has(d.secondRouteKey) && seenSecond.size >= 2) continue;
+      seenSecond.add(d.secondRouteKey);
+    }
+    kept.push(d.raw);
+    if (kept.length >= limit) break;
+  }
+
+  return kept;
+}
+
+function sortAndDedupeSegmentCandidates(candidates, mode, limit = 12, stopsIndex = null) {
+  const descriptors = candidates.map((c) => describeSegmentCandidate(c, stopsIndex));
+  return pruneAndRankDescriptors(descriptors, mode, limit);
 }
 
 function findSegmentCandidates(db, fromPlace, toPlace, activeServices, targetSec, mode, stopsIndex, limit = 12) {
@@ -903,7 +1212,7 @@ function findSegmentCandidates(db, fromPlace, toPlace, activeServices, targetSec
     stopsIndex,
     limit
   );
-  return sortAndDedupeSegmentCandidates([...direct, ...oneTransfer], mode, limit);
+  return sortAndDedupeSegmentCandidates([...direct, ...oneTransfer], mode, limit, stopsIndex);
 }
 
 function getTripStopSequence(db, tripId, fromSeq, toSeq) {
@@ -1354,6 +1663,29 @@ function assembleItinerary(
     for (const o of leg.overrides) overrideMap.set(o.id, o);
   }
 
+  const firstSegStartWalk = segmentEntries[0]?.seg?.startWalk;
+  const firstBusLeg = busLegs[0];
+  const lastBusLeg = busLegs[busLegs.length - 1];
+  const boardingStopMeta = firstBusLeg
+    ? {
+        stopId: firstBusLeg.fromStopId,
+        stopName: firstBusLeg.fromName,
+        lat: firstSegStartWalk?.lat ?? firstBusLeg.stops?.[0]?.lat ?? null,
+        lon: firstSegStartWalk?.lon ?? firstBusLeg.stops?.[0]?.lon ?? null,
+        distanceM: firstSegStartWalk?.distanceM ?? 0,
+        walkMinutes: firstSegStartWalk?.walkMinutes ?? 0,
+        isNearbyAlternate: Boolean(firstSegStartWalk?.isNearbyAlternate)
+      }
+    : null;
+  const alightingStopMeta = lastBusLeg
+    ? {
+        stopId: lastBusLeg.toStopId,
+        stopName: lastBusLeg.toName,
+        lat: lastBusLeg.stops?.[lastBusLeg.stops.length - 1]?.lat ?? null,
+        lon: lastBusLeg.stops?.[lastBusLeg.stops.length - 1]?.lon ?? null
+      }
+    : null;
+
   return {
     departureSec: startSec,
     arrivalSec: endSec,
@@ -1364,6 +1696,8 @@ function assembleItinerary(
     includesCityConnector,
     distanceKm: totalDistanceKm,
     fare,
+    boardingStopMeta,
+    alightingStopMeta,
     alerts: Array.from(alertMap.values()),
     overrides: Array.from(overrideMap.values()),
     legs: allLegs
@@ -1434,10 +1768,137 @@ function searchMultiLegArriveBy(db, waypoints, stopoverMins, activeServices, tar
   return chains.map((c) => c.segments);
 }
 
+function buildNearbyOriginStops(db, fromPlace, activeServices, targetSec, walkRadiusM, toPlace = null) {
+  if (!fromPlace || fromPlace.kind === 'hub' || !Number.isFinite(fromPlace.lat) || !Number.isFinite(fromPlace.lon)) {
+    return [];
+  }
+  const suggestRadiusM = walkRadiusM > 0 ? walkRadiusM : DEFAULT_WALK_RADIUS_M;
+  const radiusKm = suggestRadiusM / 1000;
+  const latDelta = radiusKm / 111.0 + 0.002;
+  const lonDelta = radiusKm / (111.0 * Math.max(0.2, Math.cos((fromPlace.lat * Math.PI) / 180))) + 0.003;
+
+  const candidates = db
+    .prepare(`
+      SELECT stop_id, stop_name, norm_name, stop_lat, stop_lon
+      FROM stops
+      WHERE stop_lat BETWEEN ? AND ?
+        AND stop_lon BETWEEN ? AND ?
+    `)
+    .all(fromPlace.lat - latDelta, fromPlace.lat + latDelta, fromPlace.lon - lonDelta, fromPlace.lon + lonDelta)
+    .map((s) => {
+      const distKm = haversineKm(fromPlace.lat, fromPlace.lon, s.stop_lat, s.stop_lon);
+      const distanceM = Math.round(distKm * 1000);
+      const isSelected = fromPlace.kind === 'stop' && fromPlace.stopId === s.stop_id;
+      const walkMinutes = isSelected ? 0 : calcWalkMinutes(distKm, false);
+      return {
+        stopId: s.stop_id,
+        stopName: s.stop_name,
+        normName: s.norm_name,
+        lat: s.stop_lat,
+        lon: s.stop_lon,
+        distanceM,
+        walkMinutes,
+        isSelected,
+        routes: [],
+        directionSummary: '',
+        nextDepartures: []
+      };
+    })
+    .filter((s) => s.distanceM <= suggestRadiusM)
+    .sort((a, b) => (a.isSelected !== b.isSelected ? (a.isSelected ? -1 : 1) : a.distanceM - b.distanceM || a.stopName.localeCompare(b.stopName)))
+    .slice(0, 12);
+
+  if (candidates.length === 0 || !Array.isArray(activeServices) || activeServices.length === 0) {
+    return candidates;
+  }
+
+  const stopIds = candidates.map((c) => c.stopId);
+  const depRows = db
+    .prepare(`
+      SELECT st.stop_id, st.trip_id, st.departure_sec, st.stop_sequence,
+             r.route_short_name, r.route_color,
+             COALESCE(NULLIF(t.trip_headsign, ''), r.route_long_name) AS headsign
+      FROM stop_times st
+      JOIN trips t ON t.trip_id = st.trip_id
+      JOIN routes r ON r.route_id = t.route_id
+      WHERE st.stop_id IN (${buildPlaceholders(stopIds)})
+        AND t.service_id IN (${buildPlaceholders(activeServices)})
+        AND COALESCE(st.pickup_type, 0) != 1
+      ORDER BY st.departure_sec ASC
+    `)
+    .all(...stopIds, ...activeServices);
+
+  const byStop = new Map(candidates.map((c) => [c.stopId, c]));
+  const routeSets = new Map(candidates.map((c) => [c.stopId, new Set()]));
+  const dirsMap = new Map(candidates.map((c) => [c.stopId, []]));
+  const rawUpcoming = new Map(candidates.map((c) => [c.stopId, []]));
+  const mirrorSeen = new Map(candidates.map((c) => [c.stopId, new Set()]));
+
+  for (const row of depRows) {
+    const rSet = routeSets.get(row.stop_id);
+    if (rSet && row.route_short_name) rSet.add(row.route_short_name);
+    const dirs = dirsMap.get(row.stop_id);
+    const conciseDir = String(row.headsign || '').replace(/\s+per\s+.*$/i, '').trim();
+    if (dirs && conciseDir && !dirs.includes(conciseDir)) dirs.push(conciseDir);
+
+    if (row.departure_sec < targetSec) continue;
+    const list = rawUpcoming.get(row.stop_id);
+    if (!list || list.length >= 4) continue;
+    const mKey = `${baseRouteKey(row.route_short_name)}@${Math.round(row.departure_sec / 60)}`;
+    const mSet = mirrorSeen.get(row.stop_id);
+    if (mSet.has(mKey)) continue;
+    mSet.add(mKey);
+    list.push({
+      tripId: row.trip_id,
+      stopSeq: row.stop_sequence,
+      routeShortName: row.route_short_name,
+      routeColor: row.route_color || '0E4D44',
+      departureHm: formatSecToHm(row.departure_sec),
+      departureSec: row.departure_sec,
+      headsign: conciseDir || row.headsign || '',
+      servesDestination: false
+    });
+  }
+
+  // Flag suggested departures that directly serve any stop at the destination
+  const destStopIds = Array.isArray(toPlace?.stopIds) ? toPlace.stopIds : [];
+  const allUpcomingTrips = Array.from(new Set(candidates.flatMap((c) => rawUpcoming.get(c.stopId).map((d) => d.tripId))));
+  if (destStopIds.length > 0 && allUpcomingTrips.length > 0) {
+    const matches = db
+      .prepare(`
+        SELECT trip_id, MAX(stop_sequence) AS max_seq
+        FROM stop_times
+        WHERE trip_id IN (${buildPlaceholders(allUpcomingTrips)})
+          AND stop_id IN (${buildPlaceholders(destStopIds)})
+        GROUP BY trip_id
+      `)
+      .all(...allUpcomingTrips, ...destStopIds);
+    const destSeqByTrip = new Map(matches.map((m) => [m.trip_id, m.max_seq]));
+    for (const stopId of stopIds) {
+      for (const dep of rawUpcoming.get(stopId)) {
+        const destSeq = destSeqByTrip.get(dep.tripId);
+        if (destSeq != null && destSeq > dep.stopSeq) {
+          dep.servesDestination = true;
+        }
+      }
+    }
+  }
+
+  for (const c of candidates) {
+    c.routes = Array.from(routeSets.get(c.stopId) || []).sort(naturalRouteSort).slice(0, 8);
+    const dirs = dirsMap.get(c.stopId) || [];
+    c.directionSummary = dirs.length > 0 ? `→ ${dirs.slice(0, 3).join(', ')}` : '';
+    c.nextDepartures = (rawUpcoming.get(c.stopId) || []).map(({ tripId: _t, stopSeq: _s, departureSec: _ds, ...rest }) => rest);
+    byStop.set(c.stopId, c);
+  }
+  return candidates;
+}
+
 /**
  * Plan door-to-door or stop-to-stop transit journeys across GTFS + RC addresses.
  * Supports 0..3 via stops with stopoverMin in {0, 15, 30, 60}, depart_at & arrive_by modes,
- * direct & 1-transfer connections, T3-410 fares, active announcements, overrides, and shapes.
+ * selectable nearby-stop walking radius (default 1000m), direct & 1-transfer connections,
+ * anti-slop Pareto/mirror pruning, T3-410 fares, active announcements, overrides, and shapes.
  */
 export function planJourney(db, options) {
   const {
@@ -1448,6 +1909,7 @@ export function planJourney(db, options) {
     date,
     timeHm,
     limit = 5,
+    walkRadiusM: rawWalkRadiusM,
     allowNextDayFallback = true
   } = options || {};
 
@@ -1458,6 +1920,7 @@ export function planJourney(db, options) {
     throw new Error(`via must be an array of at most ${MAX_VIA_STOPS} stops`);
   }
 
+  const walkRadiusM = normalizeWalkRadiusM(rawWalkRadiusM);
   const now = getVilniusNow();
   const effectiveDate = date || now.dateStr;
   const effectiveTimeHm = timeHm || now.timeHm;
@@ -1475,21 +1938,21 @@ export function planJourney(db, options) {
     return { query: item?.query, stopoverMin };
   });
 
-  const fromPlace = resolvePlace(db, from);
+  const fromPlace = resolvePlace(db, from, { walkRadiusM });
   if (!fromPlace) {
-    return { ok: false, error: 'place_not_found', unresolvedField: 'from', itineraries: [] };
+    return { ok: false, error: 'place_not_found', unresolvedField: 'from', walkRadiusM, nearbyOriginStops: [], itineraries: [] };
   }
   const viaPlaces = [];
   for (let i = 0; i < normalizedVia.length; i += 1) {
-    const vp = resolvePlace(db, normalizedVia[i].query);
+    const vp = resolvePlace(db, normalizedVia[i].query, { walkRadiusM: Math.min(walkRadiusM, 500) });
     if (!vp) {
-      return { ok: false, error: 'place_not_found', unresolvedField: `via[${i}]`, itineraries: [] };
+      return { ok: false, error: 'place_not_found', unresolvedField: `via[${i}]`, walkRadiusM, nearbyOriginStops: [], itineraries: [] };
     }
     viaPlaces.push(vp);
   }
-  const toPlace = resolvePlace(db, to);
+  const toPlace = resolvePlace(db, to, { walkRadiusM: Math.min(walkRadiusM, 600) });
   if (!toPlace) {
-    return { ok: false, error: 'place_not_found', unresolvedField: 'to', itineraries: [] };
+    return { ok: false, error: 'place_not_found', unresolvedField: 'to', walkRadiusM, nearbyOriginStops: [], itineraries: [] };
   }
 
   const { yyyyMmDd } = parseDateParts(effectiveDate);
@@ -1502,6 +1965,7 @@ export function planJourney(db, options) {
   const tariffRule = loadTariffRule(db);
 
   let initialActiveServices = [];
+  let effectiveActiveServices = [];
   const searchForDate = (candidateDate, searchMode, searchTargetSec) => {
     const { yyyyMmDd: candYmd, dayType: candDayType } = parseDateParts(candidateDate);
     const activeServices = activeServiceIdsForDate(db, candYmd);
@@ -1517,31 +1981,27 @@ export function planJourney(db, options) {
 
     if (rawChains.length === 0) return [];
 
+    effectiveActiveServices = activeServices;
     const activeAnnouncements = loadActiveAnnouncements(db, candYmd);
     const activeOverrides = loadActiveOverrides(db, candDayType);
 
-    return rawChains
-      .map((segs) =>
-        assembleItinerary(
-          db,
-          segs,
-          waypoints,
-          stopsIndex,
-          shapeCache,
-          tariffRule,
-          activeAnnouncements,
-          activeOverrides
-        )
+    const assembled = rawChains.map((segs) =>
+      assembleItinerary(
+        db,
+        segs,
+        waypoints,
+        stopsIndex,
+        shapeCache,
+        tariffRule,
+        activeAnnouncements,
+        activeOverrides
       )
-      .sort((a, b) => {
-        const penA = a.includesCityConnector ? INTERMODAL_RANK_PENALTY_SEC : 0;
-        const penB = b.includesCityConnector ? INTERMODAL_RANK_PENALTY_SEC : 0;
-        if (searchMode === 'depart_at') {
-          return a.arrivalSec + penA - (b.arrivalSec + penB) || a.transfers - b.transfers || b.departureSec - a.departureSec;
-        }
-        return b.departureSec - penB - (a.departureSec - penA) || a.transfers - b.transfers || a.arrivalSec - b.arrivalSec;
-      })
-      .slice(0, maxItineraries);
+    );
+    return pruneAndRankDescriptors(
+      assembled.map(describeItinerary),
+      searchMode,
+      maxItineraries
+    );
   };
 
   let itineraries = searchForDate(yyyyMmDd, mode, targetSec);
@@ -1602,9 +2062,21 @@ export function planJourney(db, options) {
     warnings.push('no_active_services');
   }
 
+  const nearbyServices = effectiveActiveServices.length > 0 ? effectiveActiveServices : initialActiveServices;
+  const nearbyTargetSec = parseGtfsTimeSec(effectiveResultTimeHm) ?? 0;
+  const nearbyOriginStops = buildNearbyOriginStops(
+    db,
+    fromPlace,
+    nearbyServices,
+    nearbyTargetSec,
+    walkRadiusM,
+    toPlace
+  );
+
   return {
     ok: true,
     mode,
+    walkRadiusM,
     date: effectiveResultDate,
     timeHm: effectiveResultTimeHm,
     requestedDate: yyyyMmDd,
@@ -1614,6 +2086,7 @@ export function planJourney(db, options) {
     from: fromPlace,
     via: viaPlaces,
     to: toPlace,
+    nearbyOriginStops,
     itineraries,
     warnings
   };

@@ -1,0 +1,27 @@
+{
+  "name": "vrap-transit-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mobile app wrapper (Capacitor + Android TWA) for VRAP Transit — https://vrap.mpro.site",
+  "scripts": {
+    "cap:add:android": "npx cap add android",
+    "cap:add:ios": "npx cap add ios",
+    "cap:sync": "npx cap sync",
+    "cap:open:android": "npx cap open android",
+    "cap:open:ios": "npx cap open ios",
+    "twa:init": "npx @bubblewrap/cli init --manifest https://vrap.mpro.site/manifest.webmanifest?lang=lt",
+    "twa:build": "npx @bubblewrap/cli build"
+  },
+  "dependencies": {
+    "@capacitor/app": "^6.0.0",
+    "@capacitor/core": "^6.0.0",
+    "@capacitor/splash-screen": "^6.0.0",
+    "@capacitor/status-bar": "^6.0.0"
+  },
+  "devDependencies": {
+    "@bubblewrap/cli": "^1.23.0",
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/ios": "^6.0.0"
+  }
+}

@@ -2,7 +2,7 @@ import express from 'express';
 import { DEFAULT_LANG, SUPPORTED_LANGS, formatHrefLangs, isSupportedLang, t } from '../i18n/index.js';
 import { getEmergencyStatus } from '../services/emergencyService.js';
 import { createLostFoundTicket, getContactAvailability, getLostFoundTicket } from '../services/lostFoundService.js';
-import { planJourney, resolvePlace } from '../services/plannerEngine.js';
+import { normalizeWalkRadiusM, planJourney, resolvePlace } from '../services/plannerEngine.js';
 import { getVilniusNow, normalizeText } from '../utils/normalize.js';
 import { renderLayout } from '../views/layout.js';
 import { buildPlannerFaqSchema, renderPlannerPage } from '../views/planner.js';
@@ -326,6 +326,63 @@ ${contradictionLines}
     });
   });
 
+  router.get('/manifest.webmanifest', (req, res) => {
+    const rawLang = String(req.query.lang || DEFAULT_LANG).trim().toLowerCase();
+    const lang = isSupportedLang(rawLang) ? rawLang : DEFAULT_LANG;
+    const manifest = {
+      id: `/${lang}/`,
+      name: `${t(lang, 'meta.siteName')} · ${t(lang, 'nav.plan')}`,
+      short_name: 'VRAP Transit',
+      description: t(lang, 'meta.descriptionHome'),
+      lang,
+      start_url: `/${lang}/?source=pwa`,
+      scope: '/',
+      display: 'standalone',
+      display_override: ['standalone', 'minimal-ui'],
+      orientation: 'portrait-primary',
+      theme_color: '#0E4D44',
+      background_color: '#F4F8F7',
+      icons: [
+        { src: '/assets/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/assets/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/assets/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
+      shortcuts: [
+        { name: t(lang, 'nav.plan'), short_name: t(lang, 'nav.plan'), url: `/${lang}/?source=pwa-shortcut` },
+        { name: t(lang, 'nav.routes'), short_name: t(lang, 'nav.routes'), url: `/${lang}/routes` },
+        { name: t(lang, 'nav.alerts'), short_name: t(lang, 'nav.alerts'), url: `/${lang}/alerts` },
+        { name: t(lang, 'nav.lostFound'), short_name: t(lang, 'nav.lostFound'), url: `/${lang}/lost-found` },
+      ],
+    };
+    return res
+      .status(200)
+      .set('Cache-Control', 'no-cache')
+      .type('application/manifest+json; charset=utf-8')
+      .send(JSON.stringify(manifest, null, 2));
+  });
+
+  router.get('/.well-known/assetlinks.json', (_req, res) => {
+    const pkg = String(process.env.VRAP_ANDROID_PACKAGE_NAME || 'lt.vrap.transit').trim();
+    const shaList = String(process.env.VRAP_ANDROID_ASSETLINKS_SHA256 || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const body =
+      pkg && shaList.length > 0
+        ? [
+            {
+              relation: ['delegate_permission/common.handle_all_urls'],
+              target: {
+                namespace: 'android_app',
+                package_name: pkg,
+                sha256_cert_fingerprints: shaList,
+              },
+            },
+          ]
+        : [];
+    return res.status(200).set('Cache-Control', 'public, max-age=3600').json(body);
+  });
+
   return router;
 }
 
@@ -395,6 +452,7 @@ export function createPagesRouter(db, opts = {}) {
     const fromId = String(req.query.fromId || '').trim();
     const toId = String(req.query.toId || '').trim();
     const mode = req.query.mode === 'arrive_by' ? 'arrive_by' : 'depart_at';
+    const walkRadiusM = normalizeWalkRadiusM(req.query.walkRadiusM);
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '').trim())
       ? String(req.query.date).trim()
       : now.dateStr;
@@ -419,7 +477,8 @@ export function createPagesRouter(db, opts = {}) {
           mode,
           date,
           timeHm,
-          limit: 5,
+          walkRadiusM,
+          limit: 8,
         });
       } catch {
         planResult = { ok: false, error: 'planning_error', itineraries: [] };
@@ -429,7 +488,7 @@ export function createPagesRouter(db, opts = {}) {
     let resolvedFrom = planResult?.from || null;
     if (!resolvedFrom && (fromId || fromRaw)) {
       try {
-        resolvedFrom = resolvePlace(db, fromId || fromRaw);
+        resolvedFrom = resolvePlace(db, fromId || fromRaw, { walkRadiusM });
       } catch {
         resolvedFrom = null;
       }
@@ -437,7 +496,7 @@ export function createPagesRouter(db, opts = {}) {
     let resolvedTo = planResult?.to || null;
     if (!resolvedTo && (toId || toRaw)) {
       try {
-        resolvedTo = resolvePlace(db, toId || toRaw);
+        resolvedTo = resolvePlace(db, toId || toRaw, { walkRadiusM });
       } catch {
         resolvedTo = null;
       }
@@ -445,7 +504,7 @@ export function createPagesRouter(db, opts = {}) {
 
     const bodyHtml = renderPlannerPage({
       lang,
-      query: { from: fromRaw, to: toRaw, fromId, toId, via, mode, date, timeHm },
+      query: { from: fromRaw, to: toRaw, fromId, toId, via, mode, date, timeHm, walkRadiusM },
       now,
       planResult,
       resolvedFrom,
@@ -470,7 +529,9 @@ export function createPagesRouter(db, opts = {}) {
         page: 'planner',
         lang,
         now,
+        walkRadiusM: planResult?.walkRadiusM ?? walkRadiusM,
         itineraries: planResult?.itineraries || [],
+        nearbyOriginStops: planResult?.nearbyOriginStops || [],
         from: resolvedFrom,
         to: resolvedTo,
         i18n: {
@@ -515,6 +576,35 @@ export function createPagesRouter(db, opts = {}) {
           mapStartLabel: t(lang, 'planner.mapStartLabel'),
           mapTransferLabel: t(lang, 'planner.mapTransferLabel'),
           mapEndLabel: t(lang, 'planner.mapEndLabel'),
+          viaLabel: t(lang, 'planner.viaLabel'),
+          removeVia: t(lang, 'planner.removeVia'),
+          stopsCount: t(lang, 'planner.stopsCount'),
+          inlineAlertTitle: t(lang, 'planner.inlineAlertTitle'),
+          overrideNotice: t(lang, 'routes.overrideNotice'),
+          estimatedFare: t(lang, 'planner.estimatedFare'),
+          walkRadiusLabel: t(lang, 'planner.walkRadiusLabel'),
+          walkRadiusExact: t(lang, 'planner.walkRadiusExact'),
+          walkRadiusOption: t(lang, 'planner.walkRadiusOption'),
+          walkRadiusKmOption: t(lang, 'planner.walkRadiusKmOption'),
+          nearbyStopsTitle: t(lang, 'planner.nearbyStopsTitle'),
+          nearbyStopsSub: t(lang, 'planner.nearbyStopsSub'),
+          locateStopBtn: t(lang, 'planner.locateStopBtn'),
+          mapFocusBoarding: t(lang, 'planner.mapFocusBoarding'),
+          mapFocusNearby: t(lang, 'planner.mapFocusNearby'),
+          mapFocusRoute: t(lang, 'planner.mapFocusRoute'),
+          mapFocusDest: t(lang, 'planner.mapFocusDest'),
+          nearbyBoardingBadge: t(lang, 'planner.nearbyBoardingBadge'),
+          platformsCount: t(lang, 'planner.platformsCount'),
+          nearestStopMeta: t(lang, 'planner.nearestStopMeta'),
+          settlementTypeLabel: t(lang, 'planner.settlementTypeLabel'),
+          streetTypeLabel: t(lang, 'planner.streetTypeLabel'),
+          openGoogleMaps: t(lang, 'planner.openGoogleMaps'),
+          openExternalMap: t(lang, 'routes.openExternalMap'),
+          colRoutes: t(lang, 'routes.colRoutes'),
+          colNextDepartures: t(lang, 'routes.colNextDepartures'),
+          locateOnMap: t(lang, 'routes.locateOnMap'),
+          planFromHere: t(lang, 'routes.planFromHere'),
+          currentStopBadge: t(lang, 'routes.currentStopBadge'),
         },
       },
     });
@@ -742,6 +832,10 @@ export function createPagesRouter(db, opts = {}) {
           legendCurrent: t(lang, 'routes.legendCurrent'),
           legendSameName: t(lang, 'routes.legendSameName'),
           legendNearby: t(lang, 'routes.legendNearby'),
+          openGoogleMaps: t(lang, 'planner.openGoogleMaps'),
+          openExternalMap: t(lang, 'routes.openExternalMap'),
+          colNextDepartures: t(lang, 'routes.colNextDepartures'),
+          locateOnMap: t(lang, 'routes.locateOnMap'),
         },
       },
     });

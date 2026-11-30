@@ -16,7 +16,11 @@ import { createApp } from '../src/server.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 function loadPlaywright() {
-  const candidates = ['playwright', path.join(here, '../../../node_modules/playwright'), '/home/darius/MPRO/node_modules/playwright'];
+  const candidates = [
+    process.env.PLAYWRIGHT_PATH,
+    'playwright',
+    path.join(here, '../../../node_modules/playwright'),
+  ].filter(Boolean);
   for (const c of candidates) {
     try {
       return require(c);
@@ -131,5 +135,56 @@ test('Android Chrome phones: banner is one compact row, rotates, never overflows
       assert.ok(/^2\s*\//.test(after.counter), `${id}: carousel did not advance (counter "${after.counter}")`);
       await ctx.close();
     }
+  }
+});
+
+test('Android Chrome mobile UX: planner form above the fold, walkRadiusM control, and PWA manifest link', {
+  skip: playwright ? false : 'playwright not installed',
+  timeout: 120000,
+}, async (t) => {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  initSchema(db);
+  seedAlerts(db, 3);
+  const app = createApp(db, { baseUrl: 'http://127.0.0.1' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  const browser = await playwright.chromium.launch();
+  t.after(async () => {
+    await browser.close();
+    srv.server.close();
+    db.close();
+  });
+
+  for (const phone of [PHONES[0], PHONES[1]]) {
+    const ctx = await browser.newContext({
+      userAgent: ANDROID_UA,
+      viewport: { width: phone.width, height: phone.height },
+      deviceScaleFactor: phone.dpr,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await ctx.newPage();
+    await page.goto(`${srv.baseUrl}/lt/`, { waitUntil: 'networkidle' });
+    const metrics = await page.evaluate(() => {
+      const fromInput = document.getElementById('from-input');
+      const walkSel = document.getElementById('walk-radius-select');
+      const manifest = document.querySelector('link[rel="manifest"]');
+      const fRect = fromInput ? fromInput.getBoundingClientRect() : null;
+      return {
+        docW: document.documentElement.scrollWidth,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        fromBottom: fRect ? Math.round(fRect.bottom) : 9999,
+        hasWalkSelect: Boolean(walkSel),
+        manifestHref: manifest ? manifest.getAttribute('href') : '',
+      };
+    });
+    assert.ok(metrics.docW <= metrics.vw, `${phone.name}: overflow ${metrics.docW} > ${metrics.vw}`);
+    assert.ok(metrics.fromBottom <= metrics.vh, `${phone.name}: #from-input below fold (${metrics.fromBottom} > ${metrics.vh})`);
+    assert.equal(metrics.hasWalkSelect, true, `${phone.name}: missing #walk-radius-select`);
+    assert.equal(metrics.manifestHref, '/manifest.webmanifest?lang=lt');
+    await ctx.close();
   }
 });

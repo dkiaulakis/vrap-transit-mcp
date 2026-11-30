@@ -1,0 +1,38 @@
+{
+  "packageId": "lt.vrap.transit",
+  "host": "vrap.mpro.site",
+  "name": "VRAP Autobusai — Vilniaus rajono autobusų parkas",
+  "launcherName": "VRAP Autobusai",
+  "display": "standalone",
+  "themeColor": "#0E4D44",
+  "themeColorDark": "#0E4D44",
+  "navigationColor": "#FFFFFF",
+  "navigationColorDark": "#0E4D44",
+  "navigationDividerColor": "#CBD5E1",
+  "backgroundColor": "#F6F8F7",
+  "enableNotifications": false,
+  "startUrl": "/lt/?source=twa",
+  "iconUrl": "https://vrap.mpro.site/assets/icon-512.png",
+  "maskableIconUrl": "https://vrap.mpro.site/assets/icon-maskable-512.png",
+  "monochromeIconUrl": "https://vrap.mpro.site/assets/icon-192.png",
+  "shortcuts": [
+    {
+      "name": "Planuoti kelionę",
+      "shortName": "Planuoti",
+      "url": "https://vrap.mpro.site/lt/?source=twa",
+      "chosenIconUrl": "https://vrap.mpro.site/assets/icon-192.png"
+    },
+    {
+      "name": "Maršrutai ir stotelės",
+      "shortName": "Maršrutai",
+      "url": "https://vrap.mpro.site/lt/routes",
+      "chosenIconUrl": "https://vrap.mpro.site/assets/icon-192.png"
+    }
+  ],
+  "fallbackType": "customtabs",
+  "orientation": "default",
+  "isChromeOSOnly": false,
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "manifestUrl": "https://vrap.mpro.site/manifest.webmanifest?lang=lt"
+}

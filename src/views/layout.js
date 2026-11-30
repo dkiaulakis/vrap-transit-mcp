@@ -263,7 +263,13 @@ export function renderLayout({
   <meta name="twitter:description" content="${escapeHtml(description)}">
   <meta name="twitter:image" content="${escapeHtml(origin)}/assets/vrap-logo.png">
   <meta name="theme-color" content="#0E4D44">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="VRAP Transit">
+  <link rel="manifest" href="/manifest.webmanifest?lang=${escapeHtml(lang)}">
   <link rel="icon" type="image/png" href="/assets/vrap-icon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
   <style id="critical-carousel">${CRITICAL_CAROUSEL_CSS}</style>
   <link rel="stylesheet" href="${assetUrl('css/app.css')}">
   <script type="application/ld+json">${safeJsonForScript(jsonLd)}</script>
@@ -313,6 +319,20 @@ export function renderLayout({
 
   <footer class="site-footer">
     <div class="container">
+      <div id="pwa-install-card" class="pwa-install-card" hidden>
+        <div class="pwa-install-card__body">
+          <img src="/assets/icon-192.png" alt="" width="40" height="40" class="pwa-install-card__icon" aria-hidden="true">
+          <div>
+            <strong class="pwa-install-card__title">${escapeHtml(t(lang, 'pwa.installBannerTitle'))}</strong>
+            <p class="pwa-install-card__sub">${escapeHtml(t(lang, 'pwa.installBannerSub'))}</p>
+            <p id="pwa-ios-hint" class="pwa-install-card__ios" hidden>${escapeHtml(t(lang, 'pwa.iosHint'))}</p>
+          </div>
+        </div>
+        <div class="pwa-install-card__actions">
+          <button type="button" id="pwa-install-btn" class="btn btn--primary btn--sm" data-installed-label="${escapeHtml(t(lang, 'pwa.installedBadge'))}" hidden>${escapeHtml(t(lang, 'pwa.installBtn'))}</button>
+          <button type="button" id="pwa-install-close" class="btn btn--ghost btn--sm" aria-label="${escapeHtml(t(lang, 'common.close'))}">×</button>
+        </div>
+      </div>
       <div class="site-footer__directory">
         <div>
           <h3>${escapeHtml(t(lang, 'footer.colPassengers'))}</h3>
@@ -321,25 +341,25 @@ export function renderLayout({
             <li><a href="/${escapeHtml(lang)}/routes">${escapeHtml(t(lang, 'nav.routes'))}</a></li>
             <li><a href="/${escapeHtml(lang)}/alerts">${escapeHtml(t(lang, 'nav.alerts'))}</a></li>
             <li><a href="/${escapeHtml(lang)}/lost-found">${escapeHtml(t(lang, 'nav.lostFound'))}</a></li>
-            <li><a href="/${escapeHtml(lang)}/info/menesiniai-bilietai">Mėnesiniai bilietai</a></li>
-            <li><a href="/${escapeHtml(lang)}/info/aktuali-informacija">Tarifai (T3-410)</a></li>
-            <li><a href="/${escapeHtml(lang)}/info/teisine-informacija">Teisinė informacija</a></li>
-            <li><a href="/${escapeHtml(lang)}/info/keleiviu-kontrole">Keleivių kontrolė</a></li>
+            <li><a href="/${escapeHtml(lang)}/info/menesiniai-bilietai">${escapeHtml(t(lang, 'footer.links.monthlyPasses'))}</a></li>
+            <li><a href="/${escapeHtml(lang)}/info/aktuali-informacija">${escapeHtml(t(lang, 'footer.links.tariffs'))}</a></li>
+            <li><a href="/${escapeHtml(lang)}/info/teisine-informacija">${escapeHtml(t(lang, 'footer.links.legal'))}</a></li>
+            <li><a href="/${escapeHtml(lang)}/info/keleiviu-kontrole">${escapeHtml(t(lang, 'footer.links.ticketControl'))}</a></li>
           </ul>
         </div>
         <div>
           <h3>${escapeHtml(t(lang, 'footer.colCompany'))}</h3>
           <ul class="site-footer__list">
             <li><a href="/${escapeHtml(lang)}/info">${escapeHtml(t(lang, 'nav.info'))}</a></li>
-            <li><a href="/${escapeHtml(lang)}/info/autobusu-nuoma">Autobusų nuoma</a></li>
-            <li><a href="/${escapeHtml(lang)}/info/patalpu-nuoma">Patalpų nuoma</a></li>
-            <li><a href="/${escapeHtml(lang)}/info/apie-mus">Apie mus</a></li>
-            <li><a href="/${escapeHtml(lang)}/info/veikla">Veikla ir ataskaitos</a></li>
-            <li><a href="/${escapeHtml(lang)}/info/veiklos-sritys">Veiklos sritys (ES)</a></li>
-            <li><a href="/${escapeHtml(lang)}/info/viesieji-pirkimai">Viešieji pirkimai</a></li>
-            <li><a href="/${escapeHtml(lang)}/info/aukcionai">Aukcionai</a></li>
-            <li><a href="/${escapeHtml(lang)}/info/korupcijos-prevencija">Korupcijos prevencija</a></li>
-            <li><a href="/${escapeHtml(lang)}/info/karjera">Karjera</a></li>
+            <li><a href="/${escapeHtml(lang)}/info/autobusu-nuoma">${escapeHtml(t(lang, 'footer.links.busRental'))}</a></li>
+            <li><a href="/${escapeHtml(lang)}/info/patalpu-nuoma">${escapeHtml(t(lang, 'footer.links.premisesRental'))}</a></li>
+            <li><a href="/${escapeHtml(lang)}/info/apie-mus">${escapeHtml(t(lang, 'footer.links.aboutUs'))}</a></li>
+            <li><a href="/${escapeHtml(lang)}/info/veikla">${escapeHtml(t(lang, 'footer.links.activityReports'))}</a></li>
+            <li><a href="/${escapeHtml(lang)}/info/veiklos-sritys">${escapeHtml(t(lang, 'footer.links.euProjects'))}</a></li>
+            <li><a href="/${escapeHtml(lang)}/info/viesieji-pirkimai">${escapeHtml(t(lang, 'footer.links.procurement'))}</a></li>
+            <li><a href="/${escapeHtml(lang)}/info/aukcionai">${escapeHtml(t(lang, 'footer.links.auctions'))}</a></li>
+            <li><a href="/${escapeHtml(lang)}/info/korupcijos-prevencija">${escapeHtml(t(lang, 'footer.links.antiCorruption'))}</a></li>
+            <li><a href="/${escapeHtml(lang)}/info/karjera">${escapeHtml(t(lang, 'footer.links.careers'))}</a></li>
           </ul>
         </div>
         <div>

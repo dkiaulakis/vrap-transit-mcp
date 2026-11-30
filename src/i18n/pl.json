@@ -143,7 +143,24 @@
     "mapLegendWalk": "Pieszo / przesiadka",
     "mapStartLabel": "Start · Wsiadanie",
     "mapTransferLabel": "Punkt przesiadki",
-    "mapEndLabel": "Cel · Wysiadanie"
+    "mapEndLabel": "Cel · Wysiadanie",
+    "walkRadiusLabel": "Zasięg pieszo",
+    "walkRadiusExact": "Tylko ten przystanek (0 m)",
+    "walkRadiusOption": "Do {meters} m",
+    "walkRadiusKmOption": "Do {km} km",
+    "nearbyStopsTitle": "Pobliskie przystanki (do {radius}) i kolejne odjazdy",
+    "nearbyStopsSub": "Połączone wyniki z pobliskich przystanków — kliknij, aby dokładnie zobaczyć miejsce na mapie.",
+    "locateStopBtn": "Pokaż na mapie",
+    "mapFocusBoarding": "Przystanek początkowy",
+    "mapFocusNearby": "Pobliskie przystanki",
+    "mapFocusRoute": "Cała trasa",
+    "mapFocusDest": "Przystanek docelowy",
+    "nearbyBoardingBadge": "Pobliski przystanek · {meters} m ({minutes} min)",
+    "platformsCount": "{count} perony",
+    "nearestStopMeta": "najbl. przystanek {meters} m",
+    "settlementTypeLabel": "Miejscowość",
+    "streetTypeLabel": "Ulica",
+    "openGoogleMaps": "Google Maps"
   },
   "routes": {
     "title": "Linie i rozkłady przystankowe",
@@ -191,7 +208,9 @@
     "legendCurrent": "Wybrany przystanek",
     "legendSameName": "Inne stanowisko o tej samej nazwie",
     "legendNearby": "Pobliski przystanek",
-    "qrPosterToggle": "Plakat QR do druku i link"
+    "qrPosterToggle": "Plakat QR do druku i link",
+    "colNextDepartures": "Najbliższe odjazdy",
+    "locateOnMap": "Na mapie"
   },
   "info": {
     "title": "Informacje dla pasażerów i dane firmy",
@@ -353,7 +372,22 @@
     "copyright": "© {year} SĮ „Vilniaus rajono autobusų parkas“. Wszelkie prawa zastrzeżone.",
     "colPassengers": "Dla pasażerów",
     "colCompany": "Firma i usługi",
-    "colContacts": "Kontakt i AI"
+    "colContacts": "Kontakt i AI",
+    "links": {
+      "monthlyPasses": "Bilety miesięczne",
+      "tariffs": "Taryfy (T3-410)",
+      "legal": "Informacje prawne",
+      "ticketControl": "Kontrola biletów",
+      "busRental": "Wynajem autobusów",
+      "premisesRental": "Wynajem lokali",
+      "aboutUs": "O nas",
+      "activityReports": "Działalność i raporty",
+      "euProjects": "Projekty UE",
+      "procurement": "Zamówienia publiczne",
+      "auctions": "Aukcje",
+      "antiCorruption": "Przeciwdziałanie korupcji",
+      "careers": "Kariera"
+    }
   },
   "common": {
     "loading": "Ładowanie...",
@@ -419,5 +453,12 @@
     "lostFoundCta": "Zgłoś zgubiony przedmiot",
     "dispatchDesc": "Pilne informacje o opóźnieniach autobusów, kursach i rzeczach znalezionych.",
     "officeDesc": "Bilety miesięczne, wynajem autobusów i lokali, umowy oraz sprawy ogólne."
+  },
+  "pwa": {
+    "installBtn": "Zainstaluj aplikację",
+    "installBannerTitle": "Używaj VRAP jak aplikacji mobilnej",
+    "installBannerSub": "Szybkie uruchamianie z ekranu głównego na pełnym ekranie.",
+    "iosHint": "iPhone / Safari: stuknij Udostępnij → „Do ekranu początkowego”.",
+    "installedBadge": "Aplikacja zainstalowana"
   }
 }

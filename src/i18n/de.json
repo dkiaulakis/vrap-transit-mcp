@@ -143,7 +143,24 @@
     "mapLegendWalk": "Fußweg / Umstieg",
     "mapStartLabel": "Start · Einstieg",
     "mapTransferLabel": "Umsteigepunkt",
-    "mapEndLabel": "Ziel · Ausstieg"
+    "mapEndLabel": "Ziel · Ausstieg",
+    "walkRadiusLabel": "Fußweg-Radius",
+    "walkRadiusExact": "Nur diese Haltestelle (0 m)",
+    "walkRadiusOption": "Bis {meters} m",
+    "walkRadiusKmOption": "Bis {km} km",
+    "nearbyStopsTitle": "Nahe Haltestellen (im Umkreis {radius}) & nächste Abfahrten",
+    "nearbyStopsSub": "Kombinierte Suche nahegelegener Haltestellen — tippen Sie auf eine Haltestelle für den genauen Kartenpunkt.",
+    "locateStopBtn": "Auf Karte zeigen",
+    "mapFocusBoarding": "Einstieg",
+    "mapFocusNearby": "Haltestellen im Umkreis",
+    "mapFocusRoute": "Gesamte Route",
+    "mapFocusDest": "Ziel",
+    "nearbyBoardingBadge": "Nahe Haltestelle · {meters} m ({minutes} Min.)",
+    "platformsCount": "{count} Steige",
+    "nearestStopMeta": "nächste Halt. {meters} m",
+    "settlementTypeLabel": "Ort",
+    "streetTypeLabel": "Straße",
+    "openGoogleMaps": "Google Maps"
   },
   "routes": {
     "title": "Linien & Haltestellenfahrpläne",
@@ -191,7 +208,9 @@
     "legendCurrent": "Ausgewählte Haltestelle",
     "legendSameName": "Gegenüberliegender Steig gleichen Namens",
     "legendNearby": "Nahe Haltestelle",
-    "qrPosterToggle": "Druckbares QR-Plakat & Link"
+    "qrPosterToggle": "Druckbares QR-Plakat & Link",
+    "colNextDepartures": "Nächste Abfahrten",
+    "locateOnMap": "Auf Karte"
   },
   "info": {
     "title": "Fahrgastinformationen & Unternehmensdaten",
@@ -353,7 +372,22 @@
     "copyright": "© {year} SĮ „Vilniaus rajono autobusų parkas“. Alle Rechte vorbehalten.",
     "colPassengers": "Fahrgäste",
     "colCompany": "Unternehmen & Dienste",
-    "colContacts": "Kontakt & KI"
+    "colContacts": "Kontakt & KI",
+    "links": {
+      "monthlyPasses": "Monatskarten",
+      "tariffs": "Tarife (T3-410)",
+      "legal": "Rechtliche Hinweise",
+      "ticketControl": "Fahrkartenkontrolle",
+      "busRental": "Busvermietung",
+      "premisesRental": "Raumvermietung",
+      "aboutUs": "Über uns",
+      "activityReports": "Tätigkeit & Berichte",
+      "euProjects": "EU-Projekte",
+      "procurement": "Öffentliche Beschaffung",
+      "auctions": "Auktionen",
+      "antiCorruption": "Korruptionsprävention",
+      "careers": "Karriere"
+    }
   },
   "common": {
     "loading": "Wird geladen...",
@@ -419,5 +453,12 @@
     "lostFoundCta": "Verlorenen Gegenstand melden",
     "dispatchDesc": "Dringende Auskünfte zu Verspätungen, aktuellen Fahrten und Fundsachen in Bussen.",
     "officeDesc": "Monatskarten, Bus- und Raumvermietung, Verträge und allgemeine Anfragen."
+  },
+  "pwa": {
+    "installBtn": "App installieren",
+    "installBannerTitle": "VRAP als mobile App nutzen",
+    "installBannerSub": "Direkt vom Startbildschirm ohne Browser-Leiste starten.",
+    "iosHint": "iPhone / Safari: Teilen antippen → „Zum Home-Bildschirm“.",
+    "installedBadge": "App installiert"
   }
 }

@@ -4,7 +4,7 @@ import { getEmergencyStatus } from '../services/emergencyService.js';
 import { searchPlaces, liveRcFallback } from '../services/addressService.js';
 import { planJourney, activeServiceIdsForDate, addDaysIso } from '../services/plannerEngine.js';
 import { createLostFoundTicket, getLostFoundTicket } from '../services/lostFoundService.js';
-import { formatSecToHm, getVilniusNow, haversineKm, normalizeText } from '../utils/normalize.js';
+import { formatSecToHm, getVilniusNow, haversineKm, naturalRouteSort, normalizeText } from '../utils/normalize.js';
 import { generateQrSvg } from '../views/qr.js';
 
 function createRateLimiter({ windowMs, max }) {
@@ -32,18 +32,6 @@ function createRateLimiter({ windowMs, max }) {
     }
     return next();
   };
-}
-
-function naturalRouteSort(a, b) {
-  const ma = String(a.route_short_name || '').match(/^(\d+)(.*)$/);
-  const mb = String(b.route_short_name || '').match(/^(\d+)(.*)$/);
-  if (ma && mb) {
-    const na = Number.parseInt(ma[1], 10);
-    const nb = Number.parseInt(mb[1], 10);
-    if (na !== nb) return na - nb;
-    return ma[2].localeCompare(mb[2]);
-  }
-  return String(a.route_short_name || '').localeCompare(String(b.route_short_name || ''));
 }
 
 export function parseViaInput(rawVia, rawStopovers) {
@@ -122,6 +110,7 @@ const PlanInputSchema = z.object({
     .trim()
     .regex(/^\d{1,2}:\d{2}$/)
     .optional(),
+  walkRadiusM: z.coerce.number().int().min(0).max(3000).default(1000),
   limit: z.coerce.number().int().min(1).max(20).default(5),
 });
 
@@ -469,6 +458,62 @@ export function getStopDetailData(db, stopId, dateParam) {
     }
   }
 
+  // Enrich each nearby stop with up to 3 upcoming departures on effectiveDateStr in one batched query
+  if (nearbyStops.length > 0) {
+    let effServices = [];
+    try {
+      effServices = activeServiceIdsForDate(db, effectiveDateStr);
+    } catch {
+      effServices = [];
+    }
+    const minSec = effectiveDateStr === now.dateStr && !dateParam ? now.seconds : 0;
+    if (effServices.length > 0) {
+      const nIds = nearbyStops.map((s) => s.stop_id);
+      const nPh = nIds.map(() => '?').join(',');
+      const sPh = effServices.map(() => '?').join(',');
+      const nRows = db
+        .prepare(
+          `SELECT st.stop_id, st.departure_sec, r.route_short_name, r.route_color
+           FROM stop_times st
+           JOIN trips t ON t.trip_id = st.trip_id
+           JOIN routes r ON r.route_id = t.route_id
+           WHERE st.stop_id IN (${nPh})
+             AND t.service_id IN (${sPh})
+             AND COALESCE(st.pickup_type, 0) != 1
+           ORDER BY st.departure_sec ASC`,
+        )
+        .all(...nIds, ...effServices);
+      const allByStop = new Map();
+      const upcomingByStop = new Map();
+      for (const nr of nRows) {
+        if (!allByStop.has(nr.stop_id)) allByStop.set(nr.stop_id, []);
+        if (allByStop.get(nr.stop_id).length < 4) {
+          allByStop.get(nr.stop_id).push({
+            routeShortName: nr.route_short_name,
+            routeColor: nr.route_color || '0E4D44',
+            departureHm: formatSecToHm(nr.departure_sec),
+          });
+        }
+        if (nr.departure_sec >= minSec) {
+          if (!upcomingByStop.has(nr.stop_id)) upcomingByStop.set(nr.stop_id, []);
+          if (upcomingByStop.get(nr.stop_id).length < 4) {
+            upcomingByStop.get(nr.stop_id).push({
+              routeShortName: nr.route_short_name,
+              routeColor: nr.route_color || '0E4D44',
+              departureHm: formatSecToHm(nr.departure_sec),
+            });
+          }
+        }
+      }
+      for (const ns of nearbyStops) {
+        const up = upcomingByStop.get(ns.stop_id);
+        ns.nextDepartures = up && up.length > 0 ? up : allByStop.get(ns.stop_id) || [];
+      }
+    } else {
+      for (const ns of nearbyStops) ns.nextDepartures = [];
+    }
+  }
+
   const groupMap = new Map();
   for (const dep of departures) {
     const key = `${dep.routeId}::${dep.directionId}::${dep.headsign}`;
@@ -625,6 +670,7 @@ export function createApiRouter(db, opts = {}) {
       mode: src.mode || 'depart_at',
       date: src.date ? String(src.date).trim() : undefined,
       timeHm: src.timeHm ? String(src.timeHm).trim() : undefined,
+      walkRadiusM: src.walkRadiusM ?? 1000,
       limit: src.limit ?? 5,
     };
 

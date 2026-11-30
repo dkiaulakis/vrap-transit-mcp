@@ -1,5 +1,10 @@
 import proj4 from 'proj4';
-import { normalizeText } from '../utils/normalize.js';
+import {
+  expandLithuanianQueryVariants,
+  haversineKm,
+  naturalRouteSort,
+  normalizeText
+} from '../utils/normalize.js';
 
 const LKS94_PROJ =
   '+proj=tmerc +lat_0=0 +lon_0=24 +k=0.9998 +x_0=500000 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs';
@@ -43,20 +48,31 @@ export function buildSafeFtsQuery(query) {
   return { norm, tokens, ftsQuery };
 }
 
-function scorePlaceMatch(normLabel, normQuery, tokens, kind, directionCount = 1) {
-  let matchTier = 3;
-  if (normLabel === normQuery) {
-    matchTier = 0;
-  } else if (normLabel.startsWith(normQuery)) {
-    matchTier = 1;
-  } else {
-    const words = normLabel.split(' ');
-    if (tokens.every((tok) => words.some((w) => w.startsWith(tok)))) {
-      matchTier = 2;
+function computeMatchTier(normLabel, normQuery, tokens) {
+  if (normLabel === normQuery) return 0;
+  if (normLabel.startsWith(normQuery)) return 1;
+  const words = normLabel.split(' ');
+  if (tokens.length > 0 && tokens.every((tok) => words.some((w) => w.startsWith(tok)))) {
+    return 2;
+  }
+  return 3;
+}
+
+function scorePlaceMatch(normLabel, normQuery, tokens, kind, directionCount = 1, variantSpecs = []) {
+  let matchTier = computeMatchTier(normLabel, normQuery, tokens);
+  let viaVariant = 0;
+  if (matchTier === 3 && variantSpecs.length > 0) {
+    for (const v of variantSpecs) {
+      const vt = computeMatchTier(normLabel, v.norm, v.tokens);
+      if (vt < matchTier) {
+        matchTier = vt;
+        viaVariant = 1;
+        if (matchTier === 0) break;
+      }
     }
   }
   const kindRank = KIND_WEIGHT[kind] ?? 4;
-  return [matchTier, kindRank, -Math.min(directionCount || 1, 999), normLabel.length, normLabel];
+  return [matchTier, viaVariant, kindRank, -Math.min(directionCount || 1, 999), normLabel.length, normLabel];
 }
 
 function compareRankTuples(a, b) {
@@ -80,6 +96,17 @@ function groupStopRows(rows) {
     const primary = group[0];
     const lat = group.reduce((acc, s) => acc + s.stop_lat, 0) / group.length;
     const lon = group.reduce((acc, s) => acc + s.stop_lon, 0) / group.length;
+    let spreadM = 0;
+    if (group.length > 1) {
+      for (let i = 0; i < group.length; i += 1) {
+        for (let j = i + 1; j < group.length; j += 1) {
+          const dm = Math.round(
+            haversineKm(group[i].stop_lat, group[i].stop_lon, group[j].stop_lat, group[j].stop_lon) * 1000
+          );
+          if (dm > spreadM) spreadM = dm;
+        }
+      }
+    }
     out.push({
       source: 'stop',
       id: `stop:${primary.stop_id}`,
@@ -90,10 +117,68 @@ function groupStopRows(rows) {
       normLabel: primary.norm_name,
       lat,
       lon,
-      directionCount: group.length
+      directionCount: group.length,
+      spreadM,
+      routes: []
     });
   }
   return out;
+}
+
+function dedupeRcResults(items) {
+  const bestByKey = new Map();
+  for (const item of items) {
+    const key = `${item.kind}:${item.normLabel}`;
+    const prev = bestByKey.get(key);
+    if (!prev) {
+      bestByKey.set(key, item);
+      continue;
+    }
+    const prevDist = prev.nearestStopDistM ?? Number.POSITIVE_INFINITY;
+    const curDist = item.nearestStopDistM ?? Number.POSITIVE_INFINITY;
+    if (curDist < prevDist) {
+      bestByKey.set(key, item);
+    }
+  }
+  return Array.from(bestByKey.values());
+}
+
+function attachRoutesToStopResults(db, results) {
+  const stopItems = results.filter((r) => r.source === 'stop' && Array.isArray(r.stopIds) && r.stopIds.length > 0);
+  if (stopItems.length === 0) return results;
+
+  const allStopIds = Array.from(new Set(stopItems.flatMap((s) => s.stopIds)));
+  if (allStopIds.length === 0) return results;
+
+  const placeholders = allStopIds.map(() => '?').join(',');
+  const rows = db
+    .prepare(`
+      SELECT DISTINCT st.stop_id, r.route_short_name
+      FROM stop_times st
+      JOIN trips t ON t.trip_id = st.trip_id
+      JOIN routes r ON r.route_id = t.route_id
+      WHERE st.stop_id IN (${placeholders})
+    `)
+    .all(...allStopIds);
+
+  const byStopId = new Map();
+  for (const row of rows) {
+    if (!row.route_short_name) continue;
+    if (!byStopId.has(row.stop_id)) byStopId.set(row.stop_id, new Set());
+    byStopId.get(row.stop_id).add(row.route_short_name);
+  }
+
+  for (const item of stopItems) {
+    const combined = new Set();
+    for (const sid of item.stopIds) {
+      const set = byStopId.get(sid);
+      if (set) {
+        for (const rShort of set) combined.add(rShort);
+      }
+    }
+    item.routes = Array.from(combined).sort(naturalRouteSort).slice(0, 6);
+  }
+  return results;
 }
 
 function mapRcRow(row) {
@@ -313,11 +398,42 @@ export function searchPlaces(db, query, opts = {}) {
   const stopFts = isVilniusStem ? '"vilni"*' : ftsQuery;
 
   const fetchWindow = Math.max(limit * 4, 40);
-  const stopRows = queryLocalStops(db, stopFts, isVilniusStem ? 'vilni' : norm, fetchWindow);
-  const rcRows = queryLocalRc(db, ftsQuery, norm, fetchWindow);
+  const stopMap = new Map();
+  const rcMap = new Map();
+  for (const r of queryLocalStops(db, stopFts, isVilniusStem ? 'vilni' : norm, fetchWindow)) {
+    if (!stopMap.has(r.stop_id)) stopMap.set(r.stop_id, r);
+  }
+  for (const r of queryLocalRc(db, ftsQuery, norm, fetchWindow)) {
+    if (!rcMap.has(r.rc_id)) rcMap.set(r.rc_id, r);
+  }
 
-  const groupedStops = groupStopRows(stopRows);
-  const mappedRc = rcRows.map(mapRcRow);
+  const variantSpecs = [];
+  if (!isVilniusStem && norm.length >= 4 && (stopMap.size === 0 || rcMap.size === 0 || stopMap.size + rcMap.size < limit)) {
+    const seenFts = new Set([ftsQuery]);
+    for (const variant of expandLithuanianQueryVariants(norm)) {
+      const parsed = buildSafeFtsQuery(variant);
+      if (!parsed.ftsQuery || seenFts.has(parsed.ftsQuery)) continue;
+      seenFts.add(parsed.ftsQuery);
+      variantSpecs.push(parsed);
+
+      if (stopMap.size < limit) {
+        for (const r of queryLocalStops(db, parsed.ftsQuery, parsed.norm, fetchWindow)) {
+          if (!stopMap.has(r.stop_id)) stopMap.set(r.stop_id, r);
+        }
+      }
+      if (rcMap.size < limit) {
+        for (const r of queryLocalRc(db, parsed.ftsQuery, parsed.norm, fetchWindow)) {
+          if (!rcMap.has(r.rc_id)) rcMap.set(r.rc_id, r);
+        }
+      }
+      if (stopMap.size > 0 && rcMap.size > 0 && stopMap.size + rcMap.size >= limit * 2) {
+        break;
+      }
+    }
+  }
+
+  const groupedStops = groupStopRows(Array.from(stopMap.values()));
+  const mappedRc = dedupeRcResults(Array.from(rcMap.values()).map(mapRcRow));
 
   const hasHubStop = isVilniusStem
     && db.prepare("SELECT 1 FROM stops WHERE norm_name IN ('vilniaus autobusu stotis', 'antakalnio ziedas', 'pramogu arena') LIMIT 1").get();
@@ -341,10 +457,10 @@ export function searchPlaces(db, query, opts = {}) {
   const rankTokens = isVilniusStem ? ['vilni'] : tokens;
   all.sort((a, b) =>
     compareRankTuples(
-      scorePlaceMatch(a.normLabel, a.kind === 'hub' ? 'vilnius' : rankNorm, rankTokens, a.kind, a.directionCount),
-      scorePlaceMatch(b.normLabel, b.kind === 'hub' ? 'vilnius' : rankNorm, rankTokens, b.kind, b.directionCount)
+      scorePlaceMatch(a.normLabel, a.kind === 'hub' ? 'vilnius' : rankNorm, rankTokens, a.kind, a.directionCount, variantSpecs),
+      scorePlaceMatch(b.normLabel, b.kind === 'hub' ? 'vilnius' : rankNorm, rankTokens, b.kind, b.directionCount, variantSpecs)
     )
   );
 
-  return all.slice(0, limit);
+  return attachRoutesToStopResults(db, all.slice(0, limit));
 }

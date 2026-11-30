@@ -595,3 +595,209 @@ test('plannerEngine: late-night depart_at, early arrive_by, and weekend gaps fal
 
   db.close();
 });
+
+function seedNemencineleRealismDb() {
+  const db = new Database(':memory:');
+  initSchema(db);
+  db.prepare(`
+    INSERT INTO tariff_rules (code, effective_from, decision_ref, rate_per_km_eur, min_suburban_eur, city_flat_eur, student_no_min, description_lt)
+    VALUES ('T3-410', '2025-01-01', 'T3-410', 0.08, 0.90, 1.00, 1, 'VRAP')
+  `).run();
+
+  const insStop = db.prepare('INSERT INTO stops (stop_id, stop_name, norm_name, stop_lat, stop_lon) VALUES (?, ?, ?, ?, ?)');
+  const stops = [
+    ['53_V0109', 'Nemenčinėlė', 54.86419, 25.30156],
+    ['53_V0108', 'Nemenčinėlė', 54.86575, 25.29114], // ~690 m from 53_V0109
+    ['53_V5174', 'Nemenčinėlis', 54.865698, 25.291192], // ~686 m from 53_V0109, ~7 m from 53_V0108
+    ['53_V5848', 'Pranciškonys', 54.873211, 25.307767], // ~1080 m from 53_V0109
+    ['53_RAU', 'Raudondvaris', 54.845, 25.275],
+    ['53_RIE', 'Riešė', 54.812, 25.252],
+    ['53_SAN', 'Molėtų plentas', 54.756, 25.278],
+    ['judu_SAN', 'Santariškės', 54.7555, 25.2785], // ~70m transfer walk
+    ['53_JER', 'Jeruzalė', 54.742, 25.280],
+    ['judu_JER', 'Jeruzalė', 54.7422, 25.2802], // ~25m transfer walk
+    ['53_0802', 'Pramogų arena', 54.716, 25.2869],
+    ['judu_5131', 'Pramogų arena', 54.7161, 25.2870],
+    ['53_0915', 'Žalgirio st.', 54.706, 25.285],
+    ['judu_6597', 'Spaudos rūmai', 54.7036, 25.2235]
+  ];
+  for (const [id, name, lat, lon] of stops) {
+    insStop.run(id, name, normalizeText(name), lat, lon);
+  }
+
+  db.prepare(`
+    INSERT INTO rc_addresses (rc_id, kind, label, norm_label, municipality, seniunija, settlement, lat, lon, nearest_stop_id, nearest_stop_dist_m)
+    VALUES ('gyv:21950', 'settlement', 'Nemenčinėlė k.', ?, 'Vilniaus r. sav.', 'Riešės', 'Nemenčinėlė', 54.865378, 25.294978, '53_V0108', 250)
+  `).run(normalizeText('Nemenčinėlė k.'));
+
+  const insRoute = db.prepare(`INSERT INTO routes (route_id, agency_id, route_short_name, route_long_name, corridor_slug, norm_name) VALUES (?, ?, ?, ?, ?, ?)`);
+  insRoute.run('R144', '53', '144', 'Vilnius - Nemenčinė', 'nemencines-kryptis', '144');
+  insRoute.run('R144_2', '53', '144-2', 'Vilnius - Nemenčinė', 'nemencines-kryptis', '144 2');
+  insRoute.run('R145', '53', '145', 'Vilnius - Nemenčinėlė', 'nemencines-kryptis', '145');
+  insRoute.run('R132', '53', '132', 'Vilnius - Paberžė', 'nemencines-kryptis', '132');
+  insRoute.run('R132_2', '53', '132-2', 'Vilnius - Paberžė', 'nemencines-kryptis', '132 2');
+  insRoute.run('R133_3', '53', '133-3', 'Vilnius - Riešė', 'nemencines-kryptis', '133 3');
+  insRoute.run('R130_2', '53', '130-2', 'Vilnius - Riešė', 'nemencines-kryptis', '130 2');
+  insRoute.run('J55', 'judu_vilnius', '55', 'Santariškės - Lazdynai', 'vilnius-city-judu', '55');
+  insRoute.run('J2G', 'judu_vilnius', '2G', 'Santariškės - Stotis', 'vilnius-city-judu', '2g');
+  insRoute.run('J7', 'judu_vilnius', '7', 'Šiaurės miestelis - Lazdynai', 'vilnius-city-judu', '7');
+
+  db.prepare(`INSERT INTO calendar (service_id, monday, tuesday, wednesday, thursday, friday, saturday, sunday, start_date, end_date) VALUES ('S_WD', 1,1,1,1,1,0,0, '20260101', '20271231')`).run();
+  const insTrip = db.prepare(`INSERT INTO trips (trip_id, route_id, service_id, trip_headsign, direction_id) VALUES (?, ?, 'S_WD', ?, 0)`);
+  const insSt = db.prepare(`INSERT INTO stop_times (trip_id, arrival_sec, departure_sec, stop_id, stop_sequence) VALUES (?, ?, ?, ?, ?)`);
+  const sec = (hm) => { const [h, m] = hm.split(':').map(Number); return h * 3600 + m * 60; };
+
+  // 144 (06:10 -> 06:45 Pramogų arena) & mirror 144-2 (06:10 -> 06:45) + unique 144-2 (09:00 -> 09:35)
+  insTrip.run('T144_0610', 'R144', 'Vilnius');
+  [['53_V0108', '06:10'], ['53_0802', '06:45'], ['53_0915', '06:50']].forEach(([sid, t], i) => insSt.run('T144_0610', sec(t), sec(t), sid, i + 1));
+
+  insTrip.run('T144_2_0610', 'R144_2', 'Vilnius');
+  [['53_V5174', '06:10'], ['53_0802', '06:45']].forEach(([sid, t], i) => insSt.run('T144_2_0610', sec(t), sec(t), sid, i + 1));
+
+  insTrip.run('T144_2_0900', 'R144_2', 'Vilnius');
+  [['53_V5174', '09:00'], ['53_0802', '09:35']].forEach(([sid, t], i) => insSt.run('T144_2_0900', sec(t), sec(t), sid, i + 1));
+
+  // Pranciškonys > 1km: 132 (06:30 -> 07:05)
+  insTrip.run('T132_0630', 'R132', 'Vilnius');
+  [['53_V5848', '06:30'], ['53_0802', '07:05']].forEach(([sid, t], i) => insSt.run('T132_0630', sec(t), sec(t), sid, i + 1));
+
+  // 145 (07:32 from 53_V0109 -> Raudondvaris -> Riešė -> Santariškės -> Jeruzalė -> Pramogų arena 08:14 -> Žalgirio 08:20)
+  insTrip.run('T145_0732', 'R145', 'Vilnius');
+  [
+    ['53_V0109', '07:32'], ['53_RAU', '07:37'], ['53_RIE', '07:42'],
+    ['53_SAN', '08:04'], ['53_JER', '08:08'], ['53_0802', '08:14'], ['53_0915', '08:20']
+  ].forEach(([sid, t], i) => insSt.run('T145_0732', sec(t), sec(t), sid, i + 1));
+
+  // 133-3 (2 min faster transfer slop off 145) & 130-2 (slower transfer slop off 145)
+  insTrip.run('T133_0753', 'R133_3', 'Vilnius');
+  [['53_RAU', '07:53'], ['53_RIE', '07:54'], ['53_0802', '08:12']].forEach(([sid, t], i) => insSt.run('T133_0753', sec(t), sec(t), sid, i + 1));
+
+  insTrip.run('T130_0759', 'R130_2', 'Vilnius');
+  [['53_RAU', '07:59'], ['53_RIE', '08:02'], ['53_JER', '08:16'], ['53_0802', '08:22']].forEach(([sid, t], i) => insSt.run('T130_0759', sec(t), sec(t), sid, i + 1));
+
+  // 132-2 passes both 53_V0109 (08:11) and 53_V0108 (08:13) -> Pramogų arena 08:35
+  insTrip.run('T132_0811', 'R132_2', 'Vilnius');
+  [['53_V0109', '08:11'], ['53_V0108', '08:13'], ['53_0802', '08:35']].forEach(([sid, t], i) => insSt.run('T132_0811', sec(t), sec(t), sid, i + 1));
+
+  // City JUDU legs to Spaudos rūmai:
+  insTrip.run('TJ55_0814', 'J55', 'Lazdynai');
+  [['judu_SAN', '08:14'], ['judu_JER', '08:17'], ['judu_6597', '08:44']].forEach(([sid, t], i) => insSt.run('TJ55_0814', sec(t), sec(t), sid, i + 1));
+
+  insTrip.run('TJ2G_0817', 'J2G', 'Stotis');
+  [['judu_SAN', '08:17'], ['judu_JER', '08:21'], ['judu_6597', '08:45']].forEach(([sid, t], i) => insSt.run('TJ2G_0817', sec(t), sec(t), sid, i + 1));
+
+  insTrip.run('TJ2G_0827', 'J2G', 'Stotis');
+  [['judu_SAN', '08:27'], ['judu_JER', '08:31'], ['judu_6597', '08:54']].forEach(([sid, t], i) => insSt.run('TJ2G_0827', sec(t), sec(t), sid, i + 1));
+
+  insTrip.run('TJ7_0842', 'J7', 'Lazdynai');
+  [['judu_5131', '08:42'], ['judu_6597', '08:59']].forEach(([sid, t], i) => insSt.run('TJ7_0842', sec(t), sec(t), sid, i + 1));
+
+  return db;
+}
+
+test('plannerEngine: selectable walkRadiusM combines nearby stops, resolves LT genitives, eliminates slop/mirrors/duplicates, and returns nearbyOriginStops', () => {
+  const db = seedNemencineleRealismDb();
+
+  // 1. Lithuanian genitive resolution
+  const rcResolved = resolvePlace(db, 'Nemenčinėlės k.');
+  assert.ok(rcResolved);
+  assert.equal(rcResolved.kind, 'rc');
+  assert.equal(rcResolved.label, 'Nemenčinėlė k.');
+
+  // 2. Default 1000m radius from stop:53_V0109 to hub:vilnius
+  const plan1k = planJourney(db, {
+    from: 'stop:53_V0109',
+    to: 'hub:vilnius',
+    mode: 'depart_at',
+    date: '2026-11-30',
+    timeHm: '06:00',
+    walkRadiusM: 1000,
+    limit: 10,
+  });
+  assert.equal(plan1k.ok, true);
+  assert.equal(plan1k.walkRadiusM, 1000);
+
+  const signatures = plan1k.itineraries.map((it) => ({
+    dep: it.departureHm,
+    arr: it.arrivalHm,
+    tr: it.transfers,
+    routes: it.legs.filter((l) => l.mode === 'bus').map((l) => l.routeShortName),
+    boardStop: it.legs.find((l) => l.mode === 'bus')?.fromStopId,
+  }));
+
+  // 06:10 mirror 144 & 144-2 collapsed into canonical 144 (only once!), and same-trip hub 06:45 vs 06:50 only once!
+  const dep0610 = signatures.filter((s) => s.arr === '06:45' || s.arr === '06:50');
+  assert.equal(dep0610.length, 1, `Expected 1 collapsed itinerary around 06:10->06:45, got ${JSON.stringify(dep0610)}`);
+  assert.deepEqual(dep0610[0].routes, ['144']);
+
+  // Direct 145 (07:32->08:14), 132-2 (08:11->08:35 from closer 53_V0109), and unique nearby 144-2 (09:00->09:35) all present!
+  assert.ok(signatures.some((s) => s.routes[0] === '145' && s.tr === 0 && s.arr === '08:14'));
+  const s132 = signatures.filter((s) => s.routes[0] === '132-2');
+  assert.equal(s132.length, 1);
+  assert.equal(s132[0].boardStop, '53_V0109');
+  assert.ok(signatures.some((s) => s.routes[0] === '144-2' && s.dep >= '08:45' && s.arr === '09:35'));
+
+  // Zero irrational transfer slop off 145 onto 133-3 (08:12, saves 2m) or 130-2 (08:22, slower)
+  assert.ok(!signatures.some((s) => s.routes.includes('133-3')), `Irrational 133-3 transfer must be pruned: ${JSON.stringify(signatures)}`);
+  assert.ok(!signatures.some((s) => s.routes.includes('130-2')), `Slower 130-2 transfer must be pruned: ${JSON.stringify(signatures)}`);
+
+  // Pranciškonys (~1080m) must NOT be included at 1000m
+  assert.ok(!signatures.some((s) => s.routes.includes('132')));
+
+  // nearbyOriginStops contains stops within 1000m with nextDepartures, excluding Pranciškonys (>1km)
+  assert.ok(Array.isArray(plan1k.nearbyOriginStops));
+  assert.ok(plan1k.nearbyOriginStops.some((s) => s.stopId === '53_V0108' && s.nextDepartures.length > 0));
+  assert.ok(plan1k.nearbyOriginStops.some((s) => s.stopId === '53_V5174' && s.nextDepartures.length > 0));
+  assert.ok(!plan1k.nearbyOriginStops.some((s) => s.stopId === '53_V5848'));
+
+  // 3. walkRadiusM: 0 excludes remote stops (06:10, 09:00) while keeping 53_V0109 (07:32, 08:11)
+  const plan0 = planJourney(db, {
+    from: 'stop:53_V0109',
+    to: 'hub:vilnius',
+    mode: 'depart_at',
+    date: '2026-11-30',
+    timeHm: '06:00',
+    walkRadiusM: 0,
+    limit: 10,
+  });
+  const routes0 = plan0.itineraries.map((it) => it.legs.find((l) => l.mode === 'bus')?.routeShortName);
+  assert.ok(routes0.includes('145') && routes0.includes('132-2'));
+  assert.ok(!routes0.includes('144') && !routes0.includes('144-2'), `walkRadiusM:0 must exclude 690m stops: ${JSON.stringify(routes0)}`);
+  assert.ok(plan0.nearbyOriginStops.some((s) => s.stopId === '53_V0108'), 'walkRadiusM:0 still lists 1km nearby stops as suggestions');
+
+  // 4. walkRadiusM: 1500 includes Pranciškonys 132 (06:30)
+  const plan15 = planJourney(db, {
+    from: 'stop:53_V0109',
+    to: 'hub:vilnius',
+    mode: 'depart_at',
+    date: '2026-11-30',
+    timeHm: '06:00',
+    walkRadiusM: 1500,
+    limit: 10,
+  });
+  assert.ok(plan15.itineraries.some((it) => it.legs.some((l) => l.routeShortName === '132')));
+
+  // 5. Anti-slop & Pareto dominance on transfers (Nemenčinėlė -> Spaudos rūmai)
+  const planSp = planJourney(db, {
+    from: 'stop:53_V0109',
+    to: 'stop:judu_6597',
+    mode: 'depart_at',
+    date: '2026-11-30',
+    timeHm: '07:00',
+    walkRadiusM: 500,
+    limit: 10,
+  });
+  const spSigs = planSp.itineraries.map((it) => ({
+    dep: it.departureHm,
+    arr: it.arrivalHm,
+    routes: it.legs.filter((l) => l.mode === 'bus').map((l) => l.routeShortName).join('->'),
+  }));
+  // Each (trip1, trip2) collapsed to 1 transfer stop; Pareto frontier keeps 145->55 (08:44) & 132-2->7 (08:59),
+  // pruning dominated 145->2G (08:45, 08:54) and 145->7 (07:32->08:59, 87m)
+  assert.equal(spSigs.filter((s) => s.routes === '145->55').length, 1, `Duplicate 145->55 transfer stops not collapsed: ${JSON.stringify(spSigs)}`);
+  assert.ok(!spSigs.some((s) => s.arr === '08:54'), `Dominated 08:54 must be pruned: ${JSON.stringify(spSigs)}`);
+  assert.ok(!spSigs.some((s) => s.dep === '07:32' && s.arr === '08:59'), `Dominated 07:32->08:59 must be pruned: ${JSON.stringify(spSigs)}`);
+  assert.ok(spSigs.some((s) => s.dep === '08:11' && s.arr === '08:59'));
+
+  db.close();
+});

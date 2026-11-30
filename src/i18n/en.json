@@ -143,7 +143,24 @@
     "mapLegendWalk": "Walk / transfer",
     "mapStartLabel": "Start · Boarding",
     "mapTransferLabel": "Transfer point",
-    "mapEndLabel": "Destination · Get off"
+    "mapEndLabel": "Destination · Get off",
+    "walkRadiusLabel": "Walking radius",
+    "walkRadiusExact": "This stop only (0 m)",
+    "walkRadiusOption": "Up to {meters} m",
+    "walkRadiusKmOption": "Up to {km} km",
+    "nearbyStopsTitle": "Nearby stops (within {radius}) & next departures",
+    "nearbyStopsSub": "Combined search across nearby stops — tap any stop to pinpoint its location on the map.",
+    "locateStopBtn": "Show on map",
+    "mapFocusBoarding": "Boarding stop",
+    "mapFocusNearby": "Nearby stops",
+    "mapFocusRoute": "Full route",
+    "mapFocusDest": "Destination",
+    "nearbyBoardingBadge": "Nearby stop · {meters} m ({minutes} min walk)",
+    "platformsCount": "{count} platforms",
+    "nearestStopMeta": "nearest stop {meters} m",
+    "settlementTypeLabel": "Settlement",
+    "streetTypeLabel": "Street",
+    "openGoogleMaps": "Google Maps"
   },
   "routes": {
     "title": "Routes & Stop Timetables",
@@ -191,7 +208,9 @@
     "legendCurrent": "Selected stop",
     "legendSameName": "Same-name opposite platform",
     "legendNearby": "Nearby stop",
-    "qrPosterToggle": "Printable QR poster & share link"
+    "qrPosterToggle": "Printable QR poster & share link",
+    "colNextDepartures": "Next times",
+    "locateOnMap": "On map"
   },
   "info": {
     "title": "Passenger Info & Company Details",
@@ -353,7 +372,22 @@
     "copyright": "© {year} SĮ „Vilniaus rajono autobusų parkas“. All rights reserved.",
     "colPassengers": "Passengers",
     "colCompany": "Company & Services",
-    "colContacts": "Contacts & AI"
+    "colContacts": "Contacts & AI",
+    "links": {
+      "monthlyPasses": "Monthly passes",
+      "tariffs": "Tariffs (T3-410)",
+      "legal": "Legal info",
+      "ticketControl": "Ticket inspection",
+      "busRental": "Bus rental",
+      "premisesRental": "Premises rental",
+      "aboutUs": "About us",
+      "activityReports": "Activity & reports",
+      "euProjects": "Operations & EU projects",
+      "procurement": "Public procurement",
+      "auctions": "Auctions",
+      "antiCorruption": "Anti-corruption",
+      "careers": "Careers"
+    }
   },
   "common": {
     "loading": "Loading...",
@@ -419,5 +453,12 @@
     "lostFoundCta": "Report a lost item",
     "dispatchDesc": "Urgent inquiries about bus delays, active departures, and items left on buses.",
     "officeDesc": "Monthly passes, bus charter and premises rental, contracts, and general inquiries."
+  },
+  "pwa": {
+    "installBtn": "Install app",
+    "installBannerTitle": "Use VRAP as a mobile app",
+    "installBannerSub": "Fast launch from your home screen with full-screen navigation.",
+    "iosHint": "iPhone / Safari: tap Share → Add to Home Screen.",
+    "installedBadge": "App installed"
   }
 }
