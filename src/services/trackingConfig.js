@@ -78,12 +78,19 @@ export function getTrackingCspOrigins(cfg) {
 
   if (cfg?.gtmId || cfg?.ga4Id) {
     scriptSrc.add('https://www.googletagmanager.com');
+    scriptSrc.add('https://*.googletagmanager.com');
     connectSrc.add('https://www.googletagmanager.com');
+    connectSrc.add('https://*.googletagmanager.com');
     connectSrc.add('https://www.google-analytics.com');
     connectSrc.add('https://analytics.google.com');
     connectSrc.add('https://region1.google-analytics.com');
+    connectSrc.add('https://*.google-analytics.com');
+    connectSrc.add('https://*.analytics.google.com');
     imgSrc.add('https://www.googletagmanager.com');
+    imgSrc.add('https://*.googletagmanager.com');
     imgSrc.add('https://www.google-analytics.com');
+    imgSrc.add('https://*.google-analytics.com');
+    imgSrc.add('https://*.analytics.google.com');
   }
   if (cfg?.matomoUrl) {
     const o = originOf(cfg.matomoUrl);

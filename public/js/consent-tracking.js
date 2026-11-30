@@ -139,9 +139,28 @@
         })
         .filter(Boolean);
       var dropRe = /^(?:_ga|_gid|_gat|_gcl_|_clck|_clsk|_pk_|ph_|mp_)/;
+      var host = (window.location && window.location.hostname) || '';
+      var domains = [''];
+      if (host && host !== 'localhost' && !/^\d+(?:\.\d+){3}$/.test(host)) {
+        domains.push(host);
+        domains.push('.' + host);
+        var parts = host.split('.');
+        for (var p = 1; p < parts.length - 1; p += 1) {
+          var parentDomain = parts.slice(p).join('.');
+          domains.push(parentDomain);
+          domains.push('.' + parentDomain);
+        }
+      }
+      var secureSuffix =
+        window.location && window.location.protocol === 'https:' ? '; Secure' : '';
+      var expireBase =
+        '=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax';
       for (var i = 0; i < names.length; i += 1) {
         if (dropRe.test(names[i])) {
-          document.cookie = names[i] + '=; Path=/; Max-Age=0; SameSite=Lax';
+          for (var d = 0; d < domains.length; d += 1) {
+            var domainAttr = domains[d] ? '; Domain=' + domains[d] : '';
+            document.cookie = names[i] + expireBase + domainAttr + secureSuffix;
+          }
         }
       }
     } catch {
@@ -317,6 +336,13 @@
       functionality_storage: funcGranted,
       personalization_storage: clean.marketing ? 'granted' : 'denied',
     });
+    window.dataLayer.push({
+      event: 'vrap_consent_updated',
+      analytics_storage: analyticsGranted,
+      ad_storage: adGranted,
+      functionality_storage: funcGranted,
+      personalization_storage: clean.marketing ? 'granted' : 'denied',
+    });
 
     if (typeof window.clarity === 'function') {
       window.clarity('consentv2', {
@@ -326,6 +352,13 @@
     }
 
     if (!clean.analytics || isSyntheticTraffic()) {
+      if (!clean.analytics && typeof window.clarity === 'function') {
+        try {
+          window.clarity('consent', false);
+        } catch {
+          // ignore
+        }
+      }
       if (window.posthog && typeof window.posthog.opt_out_capturing === 'function') {
         window.posthog.opt_out_capturing();
         if (typeof window.posthog.reset === 'function') {
