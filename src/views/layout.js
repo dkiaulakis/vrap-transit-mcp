@@ -280,7 +280,7 @@ export function renderLayout({
 
   <header class="site-header">
     <div class="container site-header__inner">
-      <a class="brand" href="/${escapeHtml(lang)}/" aria-label="${escapeHtml(t(lang, 'nav.homeAria'))}">
+      <a class="brand" href="/${escapeHtml(lang)}/" title="${escapeHtml(t(lang, 'nav.homeAria'))}">
         <img src="/assets/vrap-logo.png" alt="${escapeHtml(t(lang, 'footer.brandName'))}" width="132" height="40" class="brand__logo">
         <span class="brand__meta">
           <span class="brand__name">${escapeHtml(t(lang, 'meta.siteName'))}</span>
@@ -318,7 +318,7 @@ export function renderLayout({
       </details>
 
       <details class="lang-switcher">
-        <summary class="lang-switcher__btn" aria-label="${escapeHtml(t(lang, 'nav.languageSwitcherAria'))}">
+        <summary class="lang-switcher__btn" aria-label="${escapeHtml(ENDONYMS[lang])} — ${escapeHtml(t(lang, 'nav.languageSwitcherAria'))}">
           <span class="lang-switcher__label">${escapeHtml(ENDONYMS[lang])}</span>
           <span aria-hidden="true">▾</span>
         </summary>

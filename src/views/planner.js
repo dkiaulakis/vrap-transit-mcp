@@ -423,7 +423,7 @@ export function renderPlannerPage({
         <div class="hero-planner__intro">
           <div class="hero-season-row">
             <span class="winter-badge">${renderSnowflakeSvg()}<span>${escapeHtml(t(lang, 'planner.winterSeasonBadge'))}</span></span>
-            <button type="button" id="snow-toggle-btn" class="snow-toggle-btn" aria-pressed="true" aria-label="${escapeHtml(t(lang, 'planner.snowToggleAria'))}">
+            <button type="button" id="snow-toggle-btn" class="snow-toggle-btn" aria-pressed="true" title="${escapeHtml(t(lang, 'planner.snowToggleAria'))}">
               ${renderSnowflakeSvg()}<span>${escapeHtml(t(lang, 'planner.snowToggleOn'))}</span>
             </button>
           </div>
