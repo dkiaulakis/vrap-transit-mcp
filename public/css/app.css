@@ -141,8 +141,8 @@ a:hover {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 40px;
-  min-width: 40px;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0 9px;
   border: 1.5px solid var(--border-subtle);
   border-radius: var(--radius-sm);
@@ -231,7 +231,7 @@ a:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 48px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1.5px solid var(--border-control);
   border-radius: var(--radius-sm);
@@ -239,7 +239,32 @@ a:hover {
   color: var(--text-primary);
   font-weight: 600;
   font-size: 0.9rem;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.lang-switcher__btn:hover,
+.lang-switcher[open] > .lang-switcher__btn {
+  border-color: var(--brand-primary);
+  background: var(--info-bg);
+}
+
+.lang-switcher__globe {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--brand-primary);
+}
+
+.lang-switcher__code {
+  display: none;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.lang-switcher__chevron {
+  font-size: 0.8em;
+  flex-shrink: 0;
 }
 
 .lang-switcher__btn::-webkit-details-marker {
@@ -273,9 +298,10 @@ a:hover {
     display: none;
   }
   .lang-switcher__btn {
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 9px;
-    font-size: 0.84rem;
+    font-size: 0.85rem;
+    gap: 5px;
   }
 }
 
@@ -285,7 +311,22 @@ a:hover {
   }
 }
 
-@media (max-width: 355px) {
+@media (max-width: 519px) {
+  .lang-switcher__label {
+    display: none;
+  }
+  .lang-switcher__code {
+    display: inline;
+  }
+}
+
+@media (max-width: 430px) {
+  .brand__logo {
+    height: 30px;
+  }
+  .mobile-header-util {
+    padding: 0;
+  }
   .mobile-header-util__label {
     display: none;
   }
@@ -295,7 +336,10 @@ a:hover {
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
-  min-width: 170px;
+  min-width: 192px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
   background: var(--bg-surface);
   border: 1.5px solid var(--border-control);
   border-radius: var(--radius-md);
@@ -309,12 +353,28 @@ a:hover {
 .lang-option {
   display: flex;
   align-items: center;
+  gap: 10px;
   min-height: 44px;
   padding: 6px 12px;
   border-radius: var(--radius-sm);
   color: var(--text-primary);
   text-decoration: none;
   font-weight: 500;
+}
+
+.lang-option__code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--bg-muted);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
 }
 
 .lang-option:hover {
@@ -325,6 +385,11 @@ a:hover {
   background: var(--brand-primary);
   color: #FFFFFF;
   font-weight: 700;
+}
+
+.lang-option.is-active .lang-option__code {
+  background: rgba(255, 255, 255, 0.2);
+  color: #FFFFFF;
 }
 
 /* Slim Expandable Top Notice Carousel Bar (Zero popups) */
@@ -3009,6 +3074,12 @@ body.is-map-expanded {
     padding: 0 9px;
     font-size: 0.88rem;
   }
+  .lang-switcher__label {
+    display: none;
+  }
+  .lang-switcher__code {
+    display: inline;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3570,8 +3641,27 @@ body.is-map-expanded {
   .lang-switcher__btn {
     padding: 0 8px;
   }
-  html[data-ui-scale="150"] .mobile-header-util__label {
+  html[data-ui-scale="130"] .mobile-header-util__label,
+  html[data-ui-scale="150"] .mobile-header-util__label,
+  html[data-ui-scale="130"] .lang-switcher__label,
+  html[data-ui-scale="150"] .lang-switcher__label {
     display: none;
+  }
+  html[data-ui-scale="130"] .lang-switcher__code,
+  html[data-ui-scale="150"] .lang-switcher__code {
+    display: inline;
+  }
+  html[data-ui-scale="130"] .mobile-header-util,
+  html[data-ui-scale="150"] .mobile-header-util {
+    padding: 0;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  html[data-ui-scale="130"] .lang-switcher__btn,
+  html[data-ui-scale="150"] .lang-switcher__btn {
+    padding: 0 7px;
+    min-height: 40px;
+    gap: 4px;
   }
   html[data-ui-scale="130"] .container,
   html[data-ui-scale="150"] .container {
@@ -3625,6 +3715,10 @@ html[data-contrast="high"] .a11y-switcher__btn,
 html[data-contrast="high"] .lang-switcher__btn {
   border-color: #0F172A;
   border-width: 2px;
+}
+
+html[data-contrast="high"] .lang-switcher__globe {
+  color: #000000;
 }
 
 html[data-contrast="high"] :focus-visible {

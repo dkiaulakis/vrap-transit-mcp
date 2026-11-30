@@ -1533,3 +1533,27 @@ test('Expandable fullscreen map button (#expand-map-btn) & i18n keys render on p
     assert.ok(html.includes('"mapReduce"'), `${p} missing pageData.i18n.mapReduce`);
   }
 });
+
+test('Language switcher displays universal globe SVG, ISO code + endonym aria-label, and code pills across languages', async (t) => {
+  const db = createSeededDb();
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  const ltHtml = await (await fetch(`${srv.baseUrl}/lt/`)).text();
+  assert.ok(ltHtml.includes('class="lang-switcher__globe"'), 'Expected .lang-switcher__globe SVG');
+  assert.ok(ltHtml.includes('<span class="lang-switcher__code">LT</span>'), 'Expected compact LT code badge');
+  assert.ok(ltHtml.includes('<span class="lang-switcher__label">Lietuvių</span>'), 'Expected Lietuvių endonym label');
+  assert.ok(ltHtml.includes('Lietuvių (LT)'), 'Expected aria-label to include both endonym and ISO code');
+  assert.ok(ltHtml.includes('<span class="lang-option__code" aria-hidden="true">EN</span>English</a>'));
+
+  const esHtml = await (await fetch(`${srv.baseUrl}/es/`)).text();
+  assert.ok(esHtml.includes('class="lang-switcher__globe"'));
+  assert.ok(esHtml.includes('<span class="lang-switcher__code">ES</span>'));
+  assert.ok(esHtml.includes('Español (ES)'));
+});

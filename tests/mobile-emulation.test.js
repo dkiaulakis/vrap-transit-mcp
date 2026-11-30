@@ -558,3 +558,101 @@ test('Mobile 375x812 & Desktop 1280x800: map expands to full/near-full screen an
     await ctx.close();
   }
 });
+
+test('Responsive header: globe language selector renders crisply across 360px, 375px (/lt/, /es/, 150% scale), 768px, and 1280px', {
+  skip: playwright ? false : 'playwright not installed',
+  timeout: 120000,
+}, async (t) => {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  initSchema(db);
+  seedAlerts(db, 1);
+  seedCompactJourneyDb(db);
+  const app = createApp(db, { baseUrl: 'http://127.0.0.1' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  const browser = await playwright.chromium.launch();
+  t.after(async () => {
+    await browser.close();
+    srv.server.close();
+    db.close();
+  });
+
+  const checks = [
+    { name: 'narrow-360-lt', path: '/lt/', width: 360, height: 780, isMobile: true, scale150: false },
+    { name: 'phone-375-lt', path: '/lt/', width: 375, height: 812, isMobile: true, scale150: false },
+    { name: 'phone-375-es', path: '/es/', width: 375, height: 812, isMobile: true, scale150: false },
+    { name: 'phone-375-150', path: '/es/', width: 375, height: 812, isMobile: true, scale150: true },
+    { name: 'tablet-768-lt', path: '/lt/', width: 768, height: 1024, isMobile: true, scale150: false },
+    { name: 'desktop-1280-lt', path: '/lt/', width: 1280, height: 800, isMobile: false, scale150: false },
+  ];
+
+  for (const ch of checks) {
+    const ctx = await browser.newContext({
+      viewport: { width: ch.width, height: ch.height },
+      deviceScaleFactor: ch.isMobile ? 2 : 1,
+      isMobile: ch.isMobile,
+      hasTouch: ch.isMobile,
+    });
+    const page = await ctx.newPage();
+    await page.goto(`${srv.baseUrl}${ch.path}`, { waitUntil: 'networkidle' });
+
+    if (ch.scale150) {
+      await page.click('#a11y-switcher > summary');
+      await page.click('#a11y-switcher [data-scale-choice="150"]');
+      await page.keyboard.press('Escape');
+    }
+
+    const headerState = await page.evaluate(() => {
+      const btn = document.querySelector('.lang-switcher__btn');
+      const globe = document.querySelector('.lang-switcher__globe');
+      const rect = btn?.getBoundingClientRect();
+      const gRect = globe?.getBoundingClientRect();
+      return {
+        btnExists: Boolean(btn),
+        btnHeight: rect ? Math.round(rect.height) : 0,
+        btnRight: rect ? Math.round(rect.right) : 9999,
+        globeW: gRect ? Math.round(gRect.width) : 0,
+        globeH: gRect ? Math.round(gRect.height) : 0,
+        docW: document.documentElement.scrollWidth,
+        vw: window.innerWidth,
+      };
+    });
+
+    assert.equal(headerState.btnExists, true, `${ch.name}: missing .lang-switcher__btn`);
+    assert.ok(headerState.globeW >= 16 && headerState.globeH >= 16, `${ch.name}: globe SVG too small (${headerState.globeW}x${headerState.globeH})`);
+    assert.ok(headerState.btnHeight >= (ch.scale150 ? 40 : 44) && headerState.btnHeight <= 54, `${ch.name}: button height out of range (${headerState.btnHeight})`);
+    assert.ok(headerState.btnRight <= headerState.vw, `${ch.name}: button clipped right (${headerState.btnRight} > ${headerState.vw})`);
+    assert.ok(headerState.docW <= headerState.vw, `${ch.name}: horizontal overflow (${headerState.docW} > ${headerState.vw})`);
+
+    await page.click('.lang-switcher__btn');
+    const menuState = await page.evaluate(() => {
+      const menu = document.querySelector('.lang-switcher__menu');
+      const rect = menu?.getBoundingClientRect();
+      const opts = [...document.querySelectorAll('.lang-option')];
+      return {
+        open: document.querySelector('.lang-switcher')?.hasAttribute('open') || false,
+        left: rect ? Math.round(rect.left) : -1,
+        right: rect ? Math.round(rect.right) : 9999,
+        vw: window.innerWidth,
+        optionCount: opts.length,
+        codes: opts.map((o) => o.querySelector('.lang-option__code')?.textContent?.trim() || ''),
+      };
+    });
+    assert.equal(menuState.open, true, `${ch.name}: clicking button must open dropdown`);
+    assert.ok(menuState.left >= 0 && menuState.right <= menuState.vw, `${ch.name}: dropdown overflow (${menuState.left}..${menuState.right} vs ${menuState.vw})`);
+    assert.equal(menuState.optionCount, 8);
+    assert.deepEqual(menuState.codes, ['LT', 'EN', 'RU', 'PL', 'DE', 'FR', 'ES', 'IT']);
+
+    if (ch.name === 'phone-375-lt') {
+      await Promise.all([
+        page.waitForURL('**/en/'),
+        page.click('.lang-option[hreflang="en"]'),
+      ]);
+      assert.match(page.url(), /\/en\/$/);
+    }
+
+    await ctx.close();
+  }
+});
