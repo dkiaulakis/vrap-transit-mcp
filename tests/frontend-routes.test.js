@@ -1549,11 +1549,11 @@ test('Language switcher displays universal globe SVG, ISO code + endonym aria-la
   assert.ok(ltHtml.includes('class="lang-switcher__globe"'), 'Expected .lang-switcher__globe SVG');
   assert.ok(ltHtml.includes('<span class="lang-switcher__code">LT</span>'), 'Expected compact LT code badge');
   assert.ok(ltHtml.includes('<span class="lang-switcher__label">Lietuvių</span>'), 'Expected Lietuvių endonym label');
-  assert.ok(ltHtml.includes('Lietuvių (LT)'), 'Expected aria-label to include both endonym and ISO code');
+  assert.ok(ltHtml.includes('Lietuvių, LT'), 'Expected aria-label to include both endonym and ISO code');
   assert.ok(ltHtml.includes('<span class="lang-option__code" aria-hidden="true">EN</span>English</a>'));
 
   const esHtml = await (await fetch(`${srv.baseUrl}/es/`)).text();
   assert.ok(esHtml.includes('class="lang-switcher__globe"'));
   assert.ok(esHtml.includes('<span class="lang-switcher__code">ES</span>'));
-  assert.ok(esHtml.includes('Español (ES)'));
+  assert.ok(esHtml.includes('Español, ES'));
 });
