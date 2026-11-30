@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { getTrackingCspOrigins } from '../src/services/trackingConfig.js';
 
 const CONSENT_SCRIPT = fs.readFileSync(
-  path.resolve('public/js/consent-tracking.js'),
+  new URL('../public/js/consent-tracking.js', import.meta.url),
   'utf8',
 );
 
@@ -173,7 +173,7 @@ test('getTrackingCspOrigins includes regional Google wildcard origins and Clarit
 test('consent-tracking loads GTM single-loader + Clarity + vrap_consent_updated on Accept and revokes multi-domain cookies on Reject', () => {
   const harness = createConsentHarness(
     { gtmId: 'GTM-TEST123', ga4Id: 'G-TEST1234', clarityId: 'claritytest' },
-    '_ga=GA1.2.1.1; _ga_ABC123=GS1.1.1.0; _clck=123; _clsk=456',
+    '_ga=GA1.2.1.1; _ga_ABC123=GS1.1.1.0; _clck=123; _clsk=456; ph_test_posthog=%7B%7D',
   );
 
   // Pre-consent: default denied set, banner open, zero external tag scripts injected
@@ -200,7 +200,15 @@ test('consent-tracking loads GTM single-loader + Clarity + vrap_consent_updated 
 
   // Revoke consent
   const clarityCalls = [];
+  const phCalls = [];
   harness.win.clarity = (...args) => clarityCalls.push(args);
+  harness.win.posthog = {
+    stopSessionRecording: () => phCalls.push(['stopSessionRecording']),
+    set_config: (cfg) => phCalls.push(['set_config', cfg]),
+    opt_out_capturing: () => phCalls.push(['opt_out_capturing']),
+    persistence: { clear: () => phCalls.push(['persistence.clear']) },
+    reset: () => phCalls.push(['reset']),
+  };
   harness.click('vrap-consent-reject');
 
   const revokeEvent = [...harness.win.dataLayer]
@@ -216,8 +224,21 @@ test('consent-tracking loads GTM single-loader + Clarity + vrap_consent_updated 
       (c) => c[0] === 'consentv2' && c[1]?.analytics_Storage === 'denied',
     ),
   );
+  assert.ok(phCalls.some((c) => c[0] === 'stopSessionRecording'));
+  assert.ok(
+    phCalls.some(
+      (c) =>
+        c[0] === 'set_config' &&
+        c[1]?.disable_persistence === true &&
+        c[1]?.disable_session_recording === true &&
+        c[1]?.persistence === 'memory',
+    ),
+  );
+  assert.ok(phCalls.some((c) => c[0] === 'opt_out_capturing'));
+  assert.ok(phCalls.some((c) => c[0] === 'persistence.clear'));
+  assert.equal(phCalls.some((c) => c[0] === 'reset'), false);
 
-  for (const name of ['_ga', '_ga_ABC123', '_clck', '_clsk']) {
+  for (const name of ['_ga', '_ga_ABC123', '_clck', '_clsk', 'ph_test_posthog']) {
     assert.ok(
       harness.cookieWrites.some((w) => w.startsWith(`${name}=;`) && !w.includes('Domain=')),
       `expected host-only expiration for ${name}`,

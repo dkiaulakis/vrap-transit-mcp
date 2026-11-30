@@ -221,8 +221,18 @@
   function loadPosthog() {
     if (!cfg.posthogHost || !cfg.posthogKey) return;
     if (loaded.posthog) {
+      if (window.posthog && typeof window.posthog.set_config === 'function') {
+        window.posthog.set_config({
+          disable_persistence: false,
+          disable_session_recording: false,
+          persistence: 'localStorage+cookie',
+        });
+      }
       if (window.posthog && typeof window.posthog.opt_in_capturing === 'function') {
         window.posthog.opt_in_capturing();
+      }
+      if (window.posthog && typeof window.posthog.startSessionRecording === 'function') {
+        window.posthog.startSessionRecording();
       }
       return;
     }
@@ -281,6 +291,7 @@
         maskAllInputs: true,
         maskTextSelector: '.sensitive, [data-pii]',
       },
+      opt_out_persistence_by_default: true,
       respect_dnt: true,
     });
   }
@@ -359,10 +370,26 @@
           // ignore
         }
       }
-      if (window.posthog && typeof window.posthog.opt_out_capturing === 'function') {
-        window.posthog.opt_out_capturing();
-        if (typeof window.posthog.reset === 'function') {
-          window.posthog.reset();
+      if (window.posthog) {
+        try {
+          if (typeof window.posthog.stopSessionRecording === 'function') {
+            window.posthog.stopSessionRecording();
+          }
+          if (typeof window.posthog.set_config === 'function') {
+            window.posthog.set_config({
+              disable_persistence: true,
+              disable_session_recording: true,
+              persistence: 'memory',
+            });
+          }
+          if (typeof window.posthog.opt_out_capturing === 'function') {
+            window.posthog.opt_out_capturing();
+          }
+          if (window.posthog.persistence && typeof window.posthog.persistence.clear === 'function') {
+            window.posthog.persistence.clear();
+          }
+        } catch {
+          // ignore
         }
       }
       clearNonEssentialCookies();
