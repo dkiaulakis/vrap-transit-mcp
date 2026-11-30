@@ -1,5 +1,5 @@
 import { t } from '../i18n/index.js';
-import { contrastTextForHex, escapeHtml, pickCorridorTitle, pickTranslatedRecord } from './helpers.js';
+import { contrastTextForHex, escapeHtml, pickCorridorTitle, pickTranslatedRecord, renderExpandMapButton } from './helpers.js';
 import { renderExternalArrowSvg } from './illustrations.js';
 import { JUDU_SCHEMA_URL } from './planner.js';
 import { generateQrSvg } from './qr.js';
@@ -172,7 +172,10 @@ export function renderRouteDetailPage({
     <section id="planner-map-shell" class="card map-shell" hidden>
       <div class="map-shell__bar">
         <strong>${escapeHtml(t(lang, 'planner.mapAttributionNote'))}</strong>
-        <button type="button" id="hide-map-btn" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.mapToggleHide'))}</button>
+        <div class="map-shell__actions">
+          ${renderExpandMapButton(t(lang, 'planner.mapExpand'))}
+          <button type="button" id="hide-map-btn" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.mapToggleHide'))}</button>
+        </div>
       </div>
       <div id="planner-map" class="map-canvas" role="region" aria-label="Route map"></div>
     </section>
@@ -404,7 +407,8 @@ export function renderStopDetailPage({
         <strong>${escapeHtml(t(lang, 'routes.stopMapHeading'))}</strong>
         <div class="map-shell__actions">
           ${platformList.length > 1 ? `<button type="button" id="fit-nearby-btn" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'routes.fitNearbyStops'))}</button>` : ''}
-          <a class="btn btn--secondary btn--sm" href="${escapeHtml(osmHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, 'routes.openExternalMap'))}</a>
+          <a class="btn btn--secondary btn--sm map-shell__ext-link" href="${escapeHtml(osmHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, 'routes.openExternalMap'))}</a>
+          ${renderExpandMapButton(t(lang, 'planner.mapExpand'))}
         </div>
       </div>
       <div id="planner-map" class="map-canvas" role="region" aria-label="${escapeHtml(t(lang, 'routes.stopMapHeading'))}"></div>

@@ -1,6 +1,6 @@
 import { t } from '../i18n/index.js';
 import { normalizeWalkRadiusM } from '../services/plannerEngine.js';
-import { contrastTextForHex, escapeHtml, formatEur, pickCorridorTitle } from './helpers.js';
+import { contrastTextForHex, escapeHtml, formatEur, pickCorridorTitle, renderExpandMapButton } from './helpers.js';
 import { renderExternalArrowSvg, renderSnowflakeSvg, renderSparkleSvg, renderWinterBusTrack } from './illustrations.js';
 
 export const JUDU_SCHEMA_URL =
@@ -538,9 +538,10 @@ export function renderPlannerPage({
           <p id="map-route-summary" class="map-route-summary"></p>
         </div>
         <div class="map-shell__actions">
-          <a class="btn btn--ghost btn--sm" href="${escapeHtml(JUDU_SCHEMA_URL)}" target="_blank" rel="noopener noreferrer">
+          <a class="btn btn--ghost btn--sm map-shell__ext-link" href="${escapeHtml(JUDU_SCHEMA_URL)}" target="_blank" rel="noopener noreferrer">
             <span>${escapeHtml(t(lang, 'planner.juduSchemaLink'))}</span>${renderExternalArrowSvg()}
           </a>
+          ${renderExpandMapButton(t(lang, 'planner.mapExpand'))}
           <button type="button" id="hide-map-btn" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.mapToggleHide'))}</button>
         </div>
       </div>

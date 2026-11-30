@@ -1201,8 +1201,41 @@
 
   const toggleMapBtn = document.getElementById('toggle-map-btn');
   const hideMapBtn = document.getElementById('hide-map-btn');
+  const expandMapBtn = document.getElementById('expand-map-btn');
   const fitNearbyBtn = document.getElementById('fit-nearby-btn');
   const mapShell = document.getElementById('planner-map-shell');
+
+  function scheduleMapResize() {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (mapInstance && typeof mapInstance.resize === 'function') mapInstance.resize();
+      });
+    }
+    setTimeout(() => {
+      if (mapInstance && typeof mapInstance.resize === 'function') mapInstance.resize();
+    }, 200);
+  }
+
+  function setMapExpanded(expanded) {
+    if (!mapShell) return;
+    const next = Boolean(expanded);
+    mapShell.classList.toggle('is-expanded', next);
+    document.body.classList.toggle('is-map-expanded', next);
+    if (next) {
+      mapShell.setAttribute('role', 'dialog');
+      mapShell.setAttribute('aria-modal', 'true');
+    } else {
+      mapShell.removeAttribute('role');
+      mapShell.removeAttribute('aria-modal');
+    }
+    if (expandMapBtn) {
+      expandMapBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
+      expandMapBtn.classList.toggle('btn--primary', next);
+      expandMapBtn.classList.toggle('btn--secondary', !next);
+      expandMapBtn.textContent = next ? `✕ ${tr('mapReduce', 'Reduce')}` : `⤢ ${tr('mapExpand', 'Expand map')}`;
+    }
+    scheduleMapResize();
+  }
 
   function buildStopMapMarkers() {
     const stops =
@@ -1368,6 +1401,7 @@
       if (mapShell.hidden) {
         openContextMap();
       } else {
+        setMapExpanded(false);
         mapShell.hidden = true;
         toggleMapBtn.setAttribute('aria-expanded', 'false');
         toggleMapBtn.textContent = tr('mapToggleShow', 'Show map');
@@ -1376,6 +1410,7 @@
   }
   if (hideMapBtn && mapShell) {
     hideMapBtn.addEventListener('click', () => {
+      setMapExpanded(false);
       mapShell.hidden = true;
       if (toggleMapBtn) {
         toggleMapBtn.setAttribute('aria-expanded', 'false');
@@ -1383,6 +1418,26 @@
       }
     });
   }
+  if (expandMapBtn && mapShell) {
+    expandMapBtn.addEventListener('click', () => {
+      const expanding = !mapShell.classList.contains('is-expanded');
+      if (expanding && mapShell.hidden) {
+        openContextMap();
+      }
+      setMapExpanded(expanding);
+    });
+  }
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && mapShell?.classList.contains('is-expanded')) {
+      setMapExpanded(false);
+      expandMapBtn?.focus();
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (mapShell?.classList.contains('is-expanded') && mapInstance && typeof mapInstance.resize === 'function') {
+      mapInstance.resize();
+    }
+  });
 
   document.getElementById('map-focus-board')?.addEventListener('click', () => {
     if (currentMapState.board) {

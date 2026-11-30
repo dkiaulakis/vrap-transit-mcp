@@ -105,6 +105,8 @@
     "inlineAlertTitle": "Route notice",
     "mapToggleShow": "Show map",
     "mapToggleHide": "Hide map",
+    "mapExpand": "Expand map",
+    "mapReduce": "Reduce",
     "mapAttributionNote": "Map data: OpenStreetMap & Centre of Registers",
     "addressHint": "Supports bus stops, Centre of Registers addresses & businesses, and OpenStreetMap places in Vilnius District & City.",
     "resultsHeading": "Journey options",

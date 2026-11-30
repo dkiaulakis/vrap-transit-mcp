@@ -105,6 +105,8 @@
     "inlineAlertTitle": "Uwaga na trasie",
     "mapToggleShow": "Pokaż mapę",
     "mapToggleHide": "Ukryj mapę",
+    "mapExpand": "Powiększ mapę",
+    "mapReduce": "Zmniejsz",
     "mapAttributionNote": "Dane mapy: OpenStreetMap i Centrum Rejestrów",
     "addressHint": "Obsługuje przystanki, oficjalne adresy i firmy Centrum Rejestrów oraz miejsca OpenStreetMap w rejonie i mieście Wilno.",
     "resultsHeading": "Proponowane połączenia",

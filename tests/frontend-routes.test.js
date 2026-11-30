@@ -1504,3 +1504,32 @@ test('External Photon POI + JAR business fallback works across /api/places/searc
   const html = await ssrRes.text();
   assert.ok(html.includes('Paysera'));
 });
+
+test('Expandable fullscreen map button (#expand-map-btn) & i18n keys render on planner, route, stop, and contacts pages', async (t) => {
+  const db = createSeededDb();
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  const paths = [
+    '/lt/?from=stop:ST_VILNIUS&to=stop:ST_NEMENCINE&date=2026-11-24&timeHm=07:30',
+    '/lt/route/148',
+    '/lt/stop/ST_NEMENCINE',
+    '/lt/contacts',
+  ];
+
+  for (const p of paths) {
+    const res = await fetch(`${srv.baseUrl}${p}`);
+    assert.equal(res.status, 200, `${p} must return HTTP 200`);
+    const html = await res.text();
+    assert.ok(html.includes('id="expand-map-btn"'), `${p} missing #expand-map-btn`);
+    assert.ok(html.includes('Padidinti žemėlapį'), `${p} missing localized expand label`);
+    assert.ok(html.includes('"mapExpand"'), `${p} missing pageData.i18n.mapExpand`);
+    assert.ok(html.includes('"mapReduce"'), `${p} missing pageData.i18n.mapReduce`);
+  }
+});

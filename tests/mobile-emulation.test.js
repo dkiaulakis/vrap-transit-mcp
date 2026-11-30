@@ -441,3 +441,120 @@ test('Mobile 375x812 & 360x780: compact scan-first journey cards, results before
     await ctx.close();
   }
 });
+
+test('Mobile 375x812 & Desktop 1280x800: map expands to full/near-full screen and reduces cleanly via button or Escape', {
+  skip: playwright ? false : 'playwright not installed',
+  timeout: 120000,
+}, async (t) => {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  initSchema(db);
+  seedAlerts(db, 1);
+  seedCompactJourneyDb(db);
+  const app = createApp(db, { baseUrl: 'http://127.0.0.1' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  const browser = await playwright.chromium.launch();
+  t.after(async () => {
+    await browser.close();
+    srv.server.close();
+    db.close();
+  });
+
+  const configs = [
+    { name: 'mobile 375', width: 375, height: 812, isMobile: true, minShellRatio: 0.9, minCanvasH: 500 },
+    { name: 'desktop 1280', width: 1280, height: 800, isMobile: false, minShellRatio: 0.85, minCanvasH: 550 },
+  ];
+
+  for (const cfg of configs) {
+    const ctx = await browser.newContext({
+      viewport: { width: cfg.width, height: cfg.height },
+      deviceScaleFactor: cfg.isMobile ? 2 : 1,
+      isMobile: cfg.isMobile,
+      hasTouch: cfg.isMobile,
+    });
+    const page = await ctx.newPage();
+    await page.goto(
+      `${srv.baseUrl}/lt/?from=stop%3AST_NEM&to=stop%3AST_SIETYNAS&date=2026-11-24&timeHm=05%3A30`,
+      { waitUntil: 'networkidle' },
+    );
+
+    await page.click('#toggle-map-btn');
+    await page.waitForSelector('#expand-map-btn', { state: 'visible' });
+
+    const before = await page.evaluate(() => {
+      const btn = document.getElementById('expand-map-btn');
+      const canvas = document.getElementById('planner-map');
+      return {
+        btnHeight: btn ? Math.round(btn.getBoundingClientRect().height) : 0,
+        canvasHeight: canvas ? Math.round(canvas.getBoundingClientRect().height) : 0,
+        pressed: btn?.getAttribute('aria-pressed') || '',
+      };
+    });
+    assert.ok(before.btnHeight >= 36, `${cfg.name}: #expand-map-btn height ${before.btnHeight} < 36`);
+    assert.equal(before.pressed, 'false');
+
+    await page.click('#expand-map-btn');
+
+    const expanded = await page.evaluate(() => {
+      const shell = document.getElementById('planner-map-shell');
+      const canvas = document.getElementById('planner-map');
+      const btn = document.getElementById('expand-map-btn');
+      return {
+        shellExpanded: shell?.classList.contains('is-expanded') || false,
+        bodyExpanded: document.body.classList.contains('is-map-expanded'),
+        shellHeight: shell ? Math.round(shell.getBoundingClientRect().height) : 0,
+        canvasHeight: canvas ? Math.round(canvas.getBoundingClientRect().height) : 0,
+        docW: document.documentElement.scrollWidth,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        pressed: btn?.getAttribute('aria-pressed') || '',
+        btnText: btn?.textContent?.trim() || '',
+      };
+    });
+    assert.equal(expanded.shellExpanded, true, `${cfg.name}: shell missing is-expanded`);
+    assert.equal(expanded.bodyExpanded, true, `${cfg.name}: body missing is-map-expanded`);
+    assert.ok(
+      expanded.shellHeight >= expanded.vh * cfg.minShellRatio,
+      `${cfg.name}: expanded height ${expanded.shellHeight} < ${expanded.vh * cfg.minShellRatio}`,
+    );
+    assert.ok(
+      expanded.canvasHeight > cfg.minCanvasH,
+      `${cfg.name}: expanded canvasHeight ${expanded.canvasHeight} <= ${cfg.minCanvasH}`,
+    );
+    assert.ok(expanded.docW <= expanded.vw, `${cfg.name}: horizontal overflow while expanded ${expanded.docW} > ${expanded.vw}`);
+    assert.equal(expanded.pressed, 'true');
+    assert.match(expanded.btnText, /Sumažinti/);
+
+    // Reduce via button
+    await page.click('#expand-map-btn');
+    const reduced = await page.evaluate(() => {
+      const shell = document.getElementById('planner-map-shell');
+      const canvas = document.getElementById('planner-map');
+      const btn = document.getElementById('expand-map-btn');
+      return {
+        shellExpanded: shell?.classList.contains('is-expanded') || false,
+        bodyExpanded: document.body.classList.contains('is-map-expanded'),
+        canvasHeight: canvas ? Math.round(canvas.getBoundingClientRect().height) : 9999,
+        pressed: btn?.getAttribute('aria-pressed') || '',
+      };
+    });
+    assert.equal(reduced.shellExpanded, false);
+    assert.equal(reduced.bodyExpanded, false);
+    assert.ok(reduced.canvasHeight <= 440, `${cfg.name}: reduced canvas too tall (${reduced.canvasHeight})`);
+    assert.equal(reduced.pressed, 'false');
+
+    // Expand again and reduce via Escape
+    await page.click('#expand-map-btn');
+    await page.keyboard.press('Escape');
+    const afterEsc = await page.evaluate(() => ({
+      shellExpanded: document.getElementById('planner-map-shell')?.classList.contains('is-expanded') || false,
+      bodyExpanded: document.body.classList.contains('is-map-expanded'),
+    }));
+    assert.equal(afterEsc.shellExpanded, false, `${cfg.name}: Escape must close expanded map`);
+    assert.equal(afterEsc.bodyExpanded, false);
+
+    await ctx.close();
+  }
+});

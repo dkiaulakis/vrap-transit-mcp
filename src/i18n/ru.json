@@ -105,6 +105,8 @@
     "inlineAlertTitle": "Внимание на маршруте",
     "mapToggleShow": "Показать карту",
     "mapToggleHide": "Скрыть карту",
+    "mapExpand": "Развернуть карту",
+    "mapReduce": "Свернуть",
     "mapAttributionNote": "Данные карты: OpenStreetMap и Центр регистров",
     "addressHint": "Поддерживаются остановки, адреса и компании Центра регистров, а также объекты OpenStreetMap в Вильнюсском районе и городе.",
     "resultsHeading": "Варианты поездки",

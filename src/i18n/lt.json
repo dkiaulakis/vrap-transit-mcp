@@ -105,6 +105,8 @@
     "inlineAlertTitle": "Dėmesio maršrute",
     "mapToggleShow": "Rodyti žemėlapį",
     "mapToggleHide": "Slėpti žemėlapį",
+    "mapExpand": "Padidinti žemėlapį",
+    "mapReduce": "Sumažinti",
     "mapAttributionNote": "Žemėlapio duomenys: OpenStreetMap ir Registrų centras",
     "addressHint": "Atpažįstamos stotelės, Registrų centro adresai bei įmonės ir OpenStreetMap vietos Vilniaus rajone bei mieste.",
     "resultsHeading": "Rasti kelionės variantai",

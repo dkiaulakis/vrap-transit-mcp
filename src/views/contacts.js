@@ -1,5 +1,5 @@
 import { t } from '../i18n/index.js';
-import { escapeHtml } from './helpers.js';
+import { escapeHtml, renderExpandMapButton } from './helpers.js';
 import { renderExternalArrowSvg } from './illustrations.js';
 
 export const VRAP_LOCATIONS = Object.freeze({
@@ -128,6 +128,12 @@ export function renderContactsPage({ lang, availability = null }) {
       </div>
       <p class="muted-note">${escapeHtml(t(lang, 'contacts.mapSub'))}</p>
       <div id="planner-map-shell" class="map-shell">
+        <div class="map-shell__bar">
+          <strong>${escapeHtml(t(lang, 'contacts.mapHeading'))}</strong>
+          <div class="map-shell__actions">
+            ${renderExpandMapButton(t(lang, 'planner.mapExpand'))}
+          </div>
+        </div>
         <div id="planner-map" class="map-canvas" role="region" aria-label="${escapeHtml(t(lang, 'contacts.mapHeading'))}"></div>
       </div>
       <div class="map-legend">

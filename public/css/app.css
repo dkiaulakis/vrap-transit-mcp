@@ -1478,6 +1478,102 @@ a:hover {
   border: 1px solid var(--border-subtle);
 }
 
+body.is-map-expanded {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.map-shell.is-expanded {
+  position: fixed;
+  inset: 14px;
+  z-index: 200;
+  margin: 0;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg-surface);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35), 0 0 0 100vmax rgba(15, 23, 42, 0.48);
+  overflow: hidden;
+  max-height: calc(100dvh - 28px);
+}
+
+.map-shell.is-expanded .map-shell__bar,
+.map-shell.is-expanded .map-option-switcher,
+.map-shell.is-expanded .map-focus-bar,
+.map-shell.is-expanded .map-legend,
+.map-shell.is-expanded .map-shell__meta {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.map-shell.is-expanded .map-shell__bar {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.map-shell.is-expanded .map-shell__bar > strong,
+.map-shell.is-expanded .map-shell__bar > div:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-shell.is-expanded #expand-map-btn {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 8px 14px;
+}
+
+.map-shell.is-expanded #hide-map-btn {
+  display: none;
+}
+
+.map-shell.is-expanded .map-option-switcher,
+.map-shell.is-expanded .map-focus-bar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+
+.map-shell.is-expanded .map-focus-bar > .btn,
+.map-shell.is-expanded .map-option-btn {
+  flex-shrink: 0;
+}
+
+.map-shell.is-expanded .map-canvas {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 220px;
+}
+
+.map-shell.is-expanded .map-legend {
+  font-size: 0.78rem;
+  gap: 10px;
+}
+
+.map-shell.is-expanded .map-shell__meta {
+  font-size: 0.72rem;
+}
+
+@media (max-width: 768px) {
+  .map-shell.is-expanded {
+    inset: 0;
+    max-height: 100dvh;
+    height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .map-shell.is-expanded .map-shell__ext-link {
+    display: none;
+  }
+}
+
 /* Grids & Lists */
 .corridor-grid, .faq-grid, .contacts-grid {
   display: grid;

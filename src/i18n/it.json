@@ -105,6 +105,8 @@
     "inlineAlertTitle": "Avviso sulla linea",
     "mapToggleShow": "Mostra mappa",
     "mapToggleHide": "Nascondi mappa",
+    "mapExpand": "Ingrandisci mappa",
+    "mapReduce": "Riduci",
     "mapAttributionNote": "Dati mappa: OpenStreetMap e Centro dei Registri",
     "addressHint": "Supporta fermate, indirizzi e aziende ufficiali del Centro dei Registri e luoghi OpenStreetMap nel distretto e nella città di Vilnius.",
     "resultsHeading": "Opzioni di viaggio",

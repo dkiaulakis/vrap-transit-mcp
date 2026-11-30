@@ -105,6 +105,8 @@
     "inlineAlertTitle": "Aviso en la línea",
     "mapToggleShow": "Mostrar mapa",
     "mapToggleHide": "Ocultar mapa",
+    "mapExpand": "Ampliar mapa",
+    "mapReduce": "Reducir",
     "mapAttributionNote": "Datos del mapa: OpenStreetMap y Centro de Registros",
     "addressHint": "Admite paradas, direcciones y empresas oficiales del Centro de Registros y lugares de OpenStreetMap en el distrito y la ciudad de Vilna.",
     "resultsHeading": "Opciones de viaje",

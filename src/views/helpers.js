@@ -156,3 +156,8 @@ export function contrastTextForHex(hexColor) {
   const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
   return lum > 0.35 ? '#111827' : '#FFFFFF';
 }
+
+/** Shared button rendering for expanding/reducing the interactive MapLibre shell across all map views. */
+export function renderExpandMapButton(expandLabel) {
+  return `<button type="button" id="expand-map-btn" class="btn btn--secondary btn--sm" data-expand-map aria-pressed="false" aria-controls="planner-map-shell">⤢ ${escapeHtml(expandLabel)}</button>`;
+}
