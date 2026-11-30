@@ -197,40 +197,58 @@ function renderItineraryCard(lang, itin, index) {
       </div>`
     : '';
 
+  const firstBus = busLegs[0] || itin.legs[0];
+  const lastBus = busLegs[busLegs.length - 1] || itin.legs[itin.legs.length - 1];
+  const stopsSummary = firstBus && lastBus ? `${firstBus.fromName} → ${lastBus.toName}` : '';
+  const walkTag = itin.boardingStopMeta?.isNearbyAlternate
+    ? `<span class="itinerary-card__walk-tag tabular-nums">· ${escapeHtml(itin.boardingStopMeta.distanceM ?? 0)} m (${escapeHtml(itin.boardingStopMeta.walkMinutes ?? 0)} ${escapeHtml(t(lang, 'planner.minsUnit'))})</span>`
+    : '';
+  const alertCount = (itin.alerts?.length || 0) + (itin.overrides?.length || 0);
+
   return `<article class="card itinerary-card" data-itinerary-index="${index}">
-    <header class="itinerary-card__header">
+    <header class="itinerary-card__scan-top">
       <div class="itinerary-card__times tabular-nums">
         <strong>${escapeHtml(itin.departureHm)}</strong>
         <span aria-hidden="true">→</span>
         <strong>${escapeHtml(itin.arrivalHm)}</strong>
         <span class="itinerary-card__duration">(${escapeHtml(itin.durationMin)} ${escapeHtml(t(lang, 'planner.minsUnit'))})</span>
       </div>
-      <div class="itinerary-card__badges">
+      <div class="itinerary-card__scan-meta">
         ${transferBadge}
-        ${nearbyBoardingBadge}
-        ${cityConnectorCardBadge}
-        <span class="itinerary-card__dist tabular-nums">${escapeHtml(itin.distanceKm)} km</span>
+        <span class="itinerary-card__price tabular-nums">${escapeHtml(formatEur(itin.fare?.full))}</span>
       </div>
     </header>
 
-    <div class="itinerary-card__routes">${routeBadges}</div>
-    ${inlineAlertsHtml}
+    <div class="itinerary-card__scan-route">
+      <div class="itinerary-card__routes">${routeBadges}</div>
+      ${stopsSummary ? `<span class="itinerary-card__stops-summary">${escapeHtml(stopsSummary)}</span>` : ''}
+      ${walkTag}
+      ${cityConnectorCardBadge}
+    </div>
 
-    <ol class="leg-list">${legsHtml}</ol>
-    ${juduGuidanceHtml}
-
-    <footer class="itinerary-card__footer">
-      <div class="fare-strip tabular-nums" aria-label="${escapeHtml(t(lang, 'planner.estimatedFare'))}">
-        <span><strong>${escapeHtml(t(lang, 'planner.fullFare'))}:</strong> ${escapeHtml(formatEur(itin.fare?.full))}</span>
-        <span>${escapeHtml(t(lang, 'planner.halfFare'))}: ${escapeHtml(formatEur(itin.fare?.discount50))}</span>
-        <span>${escapeHtml(t(lang, 'planner.discount80'))}: ${escapeHtml(formatEur(itin.fare?.discount80))}</span>
-        <span>${escapeHtml(t(lang, 'planner.studentFare'))}: ${escapeHtml(formatEur(itin.fare?.student))}</span>
-        ${itin.includesCityConnector ? `<p class="fare-note">${escapeHtml(t(lang, 'planner.vrapFareOnlyNote'))}</p>` : ''}
+    <details class="itinerary-details">
+      <summary class="itinerary-details__summary">
+        <span>${escapeHtml(t(lang, 'planner.detailsToggle'))}</span>
+        ${alertCount > 0 ? `<span class="badge badge--transfer">${escapeHtml(t(lang, 'planner.alertsCompact', { count: alertCount }))}</span>` : `<span class="itinerary-card__dist tabular-nums">${escapeHtml(itin.distanceKm)} km</span>`}
+      </summary>
+      <div class="itinerary-details__body">
+        ${inlineAlertsHtml}
+        <ol class="leg-list">${legsHtml}</ol>
+        ${juduGuidanceHtml}
+        <footer class="itinerary-card__footer">
+          <div class="fare-strip tabular-nums" aria-label="${escapeHtml(t(lang, 'planner.estimatedFare'))}">
+            <span><strong>${escapeHtml(t(lang, 'planner.fullFare'))}:</strong> ${escapeHtml(formatEur(itin.fare?.full))}</span>
+            <span>${escapeHtml(t(lang, 'planner.halfFare'))}: ${escapeHtml(formatEur(itin.fare?.discount50))}</span>
+            <span>${escapeHtml(t(lang, 'planner.discount80'))}: ${escapeHtml(formatEur(itin.fare?.discount80))}</span>
+            <span>${escapeHtml(t(lang, 'planner.studentFare'))}: ${escapeHtml(formatEur(itin.fare?.student))}</span>
+            ${itin.includesCityConnector ? `<p class="fare-note">${escapeHtml(t(lang, 'planner.vrapFareOnlyNote'))}</p>` : ''}
+          </div>
+          <button type="button" class="btn btn--secondary btn--sm js-show-itinerary-map" data-itinerary-index="${index}">
+            ${escapeHtml(t(lang, 'routes.viewOnMap'))}
+          </button>
+        </footer>
       </div>
-      <button type="button" class="btn btn--secondary btn--sm js-show-itinerary-map" data-itinerary-index="${index}">
-        ${escapeHtml(t(lang, 'routes.viewOnMap'))}
-      </button>
-    </footer>
+    </details>
   </article>`;
 }
 
@@ -329,72 +347,76 @@ export function renderPlannerPage({
   const nearbyStopsPanelHtml =
     nearbyStops.length > 0
       ? `<section class="section" id="nearby-stops-panel" aria-live="polite">
-          <div class="section-head">
-            <h2>${escapeHtml(t(lang, 'planner.nearbyStopsTitle', { radius: radiusLabelText }))}</h2>
-            <span class="tabular-nums">${escapeHtml(nearbyStops.length)}</span>
-          </div>
-          <p class="muted-note">${escapeHtml(t(lang, 'planner.nearbyStopsSub'))}</p>
-          <div class="nearby-stops-grid">
-            ${nearbyStops
-              .map((ns) => {
-                const stopUrl = `/${escapeHtml(lang)}/stop/${encodeURIComponent(ns.stopId)}`;
-                const planParams = new URLSearchParams({
-                  fromId: `stop:${ns.stopId}`,
-                  from: ns.stopName,
-                  walkRadiusM: String(walkRadiusVal),
-                });
-                if (toIdVal || toVal) {
-                  if (toIdVal) planParams.set('toId', toIdVal);
-                  if (toVal) planParams.set('to', toVal);
-                }
-                if (dateVal) planParams.set('date', dateVal);
-                if (timeVal) planParams.set('timeHm', timeVal);
-                const planHref = `/${escapeHtml(lang)}/?${planParams.toString()}`;
-                const depsHtml =
-                  Array.isArray(ns.nextDepartures) && ns.nextDepartures.length > 0
-                    ? `<div class="nearby-dep-list">
-                        ${ns.nextDepartures
-                          .map((d) => {
-                            const bg = /^[0-9a-fA-F]{6}$/.test(String(d.routeColor || '')) ? `#${d.routeColor}` : '#0E4D44';
-                            const fg = contrastTextForHex(bg);
-                            return `<span class="nearby-dep-pill${d.servesDestination ? ' is-direct-dest' : ''}" title="${escapeHtml(d.headsign || '')}">
-                              <span class="route-pill route-pill--sm" style="background:${escapeHtml(bg)};color:${escapeHtml(fg)}">${escapeHtml(d.routeShortName)}</span>
-                              <span class="tabular-nums">${escapeHtml(d.departureHm)}</span>
-                            </span>`;
-                          })
-                          .join('')}
-                      </div>`
-                    : '';
-                const routeTags =
-                  Array.isArray(ns.routes) && ns.routes.length > 0
-                    ? `<div class="nearby-routes">${ns.routes
-                        .map((r) => `<span class="route-pill route-pill--sm">${escapeHtml(r)}</span>`)
-                        .join('')}</div>`
-                    : '';
-                const distLabel = ns.isSelected
-                  ? `<span class="badge badge--direct">${escapeHtml(t(lang, 'routes.currentStopBadge'))}</span>`
-                  : `<span class="nearby-dist-tag tabular-nums">${escapeHtml(ns.distanceM ?? 0)} m (${escapeHtml(ns.walkMinutes ?? 0)} ${escapeHtml(t(lang, 'planner.minsUnit'))})</span>`;
-                return `<article class="card nearby-stop-card${ns.isSelected ? ' is-selected' : ''}">
-                  <div class="nearby-stop-card__head">
-                    <a class="nearby-stop-card__title" href="${stopUrl}"><strong>${escapeHtml(ns.stopName)}</strong></a>
-                    ${distLabel}
-                  </div>
-                  ${ns.directionSummary ? `<p class="nearby-stop-card__dir">${escapeHtml(ns.directionSummary)}</p>` : ''}
-                  ${routeTags}
-                  ${depsHtml}
-                  <div class="nearby-stop-card__actions">
-                    <button type="button" class="btn btn--secondary btn--sm js-focus-stop-map" data-stop-id="${escapeHtml(ns.stopId)}" data-stop-name="${escapeHtml(ns.stopName)}" data-lat="${escapeHtml(ns.lat)}" data-lon="${escapeHtml(ns.lon)}" data-role="nearby">⌖ ${escapeHtml(t(lang, 'planner.locateStopBtn'))}</button>
-                    ${ns.isSelected ? '' : `<a class="btn btn--ghost btn--sm" href="${escapeHtml(planHref)}">${escapeHtml(t(lang, 'routes.planFromHere'))}</a>`}
-                  </div>
-                </article>`;
-              })
-              .join('')}
-          </div>
+          <details class="nearby-stops-disclosure">
+            <summary class="nearby-stops-disclosure__summary">
+              <span class="nearby-stops-disclosure__label">${escapeHtml(t(lang, 'planner.nearbyStopsToggle', { count: nearbyStops.length, radius: radiusLabelText }))}</span>
+              <span class="badge badge--transfer tabular-nums">${escapeHtml(nearbyStops.length)}</span>
+            </summary>
+            <div class="nearby-stops-disclosure__body">
+              <p class="muted-note">${escapeHtml(t(lang, 'planner.nearbyStopsSub'))}</p>
+              <div class="nearby-stops-grid">
+                ${nearbyStops
+                  .map((ns) => {
+                    const stopUrl = `/${escapeHtml(lang)}/stop/${encodeURIComponent(ns.stopId)}`;
+                    const planParams = new URLSearchParams({
+                      fromId: `stop:${ns.stopId}`,
+                      from: ns.stopName,
+                      walkRadiusM: String(walkRadiusVal),
+                    });
+                    if (toIdVal || toVal) {
+                      if (toIdVal) planParams.set('toId', toIdVal);
+                      if (toVal) planParams.set('to', toVal);
+                    }
+                    if (dateVal) planParams.set('date', dateVal);
+                    if (timeVal) planParams.set('timeHm', timeVal);
+                    const planHref = `/${escapeHtml(lang)}/?${planParams.toString()}`;
+                    const depsHtml =
+                      Array.isArray(ns.nextDepartures) && ns.nextDepartures.length > 0
+                        ? `<div class="nearby-dep-list">
+                            ${ns.nextDepartures
+                              .map((d) => {
+                                const bg = /^[0-9a-fA-F]{6}$/.test(String(d.routeColor || '')) ? `#${d.routeColor}` : '#0E4D44';
+                                const fg = contrastTextForHex(bg);
+                                return `<span class="nearby-dep-pill${d.servesDestination ? ' is-direct-dest' : ''}" title="${escapeHtml(d.headsign || '')}">
+                                  <span class="route-pill route-pill--sm" style="background:${escapeHtml(bg)};color:${escapeHtml(fg)}">${escapeHtml(d.routeShortName)}</span>
+                                  <span class="tabular-nums">${escapeHtml(d.departureHm)}</span>
+                                </span>`;
+                              })
+                              .join('')}
+                          </div>`
+                        : '';
+                    const routeTags =
+                      Array.isArray(ns.routes) && ns.routes.length > 0
+                        ? `<div class="nearby-routes">${ns.routes
+                            .map((r) => `<span class="route-pill route-pill--sm">${escapeHtml(r)}</span>`)
+                            .join('')}</div>`
+                        : '';
+                    const distLabel = ns.isSelected
+                      ? `<span class="badge badge--direct">${escapeHtml(t(lang, 'routes.currentStopBadge'))}</span>`
+                      : `<span class="nearby-dist-tag tabular-nums">${escapeHtml(ns.distanceM ?? 0)} m (${escapeHtml(ns.walkMinutes ?? 0)} ${escapeHtml(t(lang, 'planner.minsUnit'))})</span>`;
+                    return `<article class="card nearby-stop-card${ns.isSelected ? ' is-selected' : ''}">
+                      <div class="nearby-stop-card__head">
+                        <a class="nearby-stop-card__title" href="${stopUrl}"><strong>${escapeHtml(ns.stopName)}</strong></a>
+                        ${distLabel}
+                      </div>
+                      ${ns.directionSummary ? `<p class="nearby-stop-card__dir">${escapeHtml(ns.directionSummary)}</p>` : ''}
+                      ${routeTags}
+                      ${depsHtml}
+                      <div class="nearby-stop-card__actions">
+                        <button type="button" class="btn btn--secondary btn--sm js-focus-stop-map" data-stop-id="${escapeHtml(ns.stopId)}" data-stop-name="${escapeHtml(ns.stopName)}" data-lat="${escapeHtml(ns.lat)}" data-lon="${escapeHtml(ns.lon)}" data-role="nearby">⌖ ${escapeHtml(t(lang, 'planner.locateStopBtn'))}</button>
+                        ${ns.isSelected ? '' : `<a class="btn btn--ghost btn--sm" href="${escapeHtml(planHref)}">${escapeHtml(t(lang, 'routes.planFromHere'))}</a>`}
+                      </div>
+                    </article>`;
+                  })
+                  .join('')}
+              </div>
+            </div>
+          </details>
         </section>`
       : '<section class="section" id="nearby-stops-panel" aria-live="polite" hidden></section>';
 
   return `
-  <section class="hero-planner">
+  <section class="hero-planner${hasItineraries ? ' hero-planner--has-results' : ''}">
     <canvas id="winter-snow-canvas" class="winter-snow-canvas" aria-hidden="true"></canvas>
     <div class="container hero-planner__container">
       <div class="hero-stage">
@@ -436,53 +458,58 @@ export function renderPlannerPage({
           </div>
         </div>
 
-        <div id="via-container" class="via-container">${viaRowsHtml}</div>
+        <details class="planner-more-options"${viaList.length > 0 || modeVal === 'arrive_by' || walkRadiusVal !== 1000 ? ' open' : ''}>
+          <summary class="planner-more-options__summary">${escapeHtml(t(lang, 'planner.moreOptionsToggle'))}</summary>
+          <div class="planner-more-options__body">
+            <div id="via-container" class="via-container">${viaRowsHtml}</div>
 
-        <div class="planner-controls">
-          <button type="button" id="add-via-btn" class="btn btn--ghost btn--sm"${viaList.length >= 3 ? ' disabled' : ''}>+ ${escapeHtml(t(lang, 'planner.addVia'))}</button>
+            <div class="planner-controls">
+              <button type="button" id="add-via-btn" class="btn btn--ghost btn--sm"${viaList.length >= 3 ? ' disabled' : ''}>+ ${escapeHtml(t(lang, 'planner.addVia'))}</button>
 
-          <div class="mode-pills" role="radiogroup" aria-label="${escapeHtml(t(lang, 'planner.timeLabel'))}">
-            <label class="mode-pill">
-              <input type="radio" name="mode" value="depart_at"${modeVal === 'depart_at' ? ' checked' : ''}>
-              <span>${escapeHtml(t(lang, 'planner.leaveAt'))}</span>
-            </label>
-            <label class="mode-pill">
-              <input type="radio" name="mode" value="arrive_by"${modeVal === 'arrive_by' ? ' checked' : ''}>
-              <span>${escapeHtml(t(lang, 'planner.arriveBy'))}</span>
-            </label>
+              <div class="mode-pills" role="radiogroup" aria-label="${escapeHtml(t(lang, 'planner.timeLabel'))}">
+                <label class="mode-pill">
+                  <input type="radio" name="mode" value="depart_at"${modeVal === 'depart_at' ? ' checked' : ''}>
+                  <span>${escapeHtml(t(lang, 'planner.leaveAt'))}</span>
+                </label>
+                <label class="mode-pill">
+                  <input type="radio" name="mode" value="arrive_by"${modeVal === 'arrive_by' ? ' checked' : ''}>
+                  <span>${escapeHtml(t(lang, 'planner.arriveBy'))}</span>
+                </label>
+              </div>
+
+              <div class="datetime-group">
+                <label class="sr-only" for="plan-date">${escapeHtml(t(lang, 'planner.dateLabel'))}</label>
+                <input id="plan-date" class="input input--compact tabular-nums" type="date" name="date" value="${escapeHtml(dateVal)}">
+                <label class="sr-only" for="plan-time">${escapeHtml(t(lang, 'planner.timeLabel'))}</label>
+                <input id="plan-time" class="input input--compact tabular-nums" type="time" name="timeHm" value="${escapeHtml(timeVal)}">
+                <button type="button" id="now-btn" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.nowBtn'))}</button>
+              </div>
+
+              <div class="walk-radius-field">
+                <label class="field-label field-label--inline" for="walk-radius-select">${escapeHtml(t(lang, 'planner.walkRadiusLabel'))}</label>
+                <select id="walk-radius-select" class="input input--compact tabular-nums" name="walkRadiusM">
+                  ${[0, 500, 1000, 1500, 2000]
+                    .map((opt) => {
+                      const label =
+                        opt === 0
+                          ? t(lang, 'planner.walkRadiusExact')
+                          : opt >= 1000
+                            ? t(lang, 'planner.walkRadiusKmOption', { km: opt === 1500 ? '1.5' : String(opt / 1000) })
+                            : t(lang, 'planner.walkRadiusOption', { meters: opt });
+                      return `<option value="${opt}"${walkRadiusVal === opt ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+                    })
+                    .join('')}
+                </select>
+              </div>
+            </div>
           </div>
-
-          <div class="datetime-group">
-            <label class="sr-only" for="plan-date">${escapeHtml(t(lang, 'planner.dateLabel'))}</label>
-            <input id="plan-date" class="input input--compact tabular-nums" type="date" name="date" value="${escapeHtml(dateVal)}">
-            <label class="sr-only" for="plan-time">${escapeHtml(t(lang, 'planner.timeLabel'))}</label>
-            <input id="plan-time" class="input input--compact tabular-nums" type="time" name="timeHm" value="${escapeHtml(timeVal)}">
-            <button type="button" id="now-btn" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.nowBtn'))}</button>
-          </div>
-
-          <div class="walk-radius-field">
-            <label class="field-label field-label--inline" for="walk-radius-select">${escapeHtml(t(lang, 'planner.walkRadiusLabel'))}</label>
-            <select id="walk-radius-select" class="input input--compact tabular-nums" name="walkRadiusM">
-              ${[0, 500, 1000, 1500, 2000]
-                .map((opt) => {
-                  const label =
-                    opt === 0
-                      ? t(lang, 'planner.walkRadiusExact')
-                      : opt >= 1000
-                        ? t(lang, 'planner.walkRadiusKmOption', { km: opt === 1500 ? '1.5' : String(opt / 1000) })
-                        : t(lang, 'planner.walkRadiusOption', { meters: opt });
-                  return `<option value="${opt}"${walkRadiusVal === opt ? ' selected' : ''}>${escapeHtml(label)}</option>`;
-                })
-                .join('')}
-            </select>
-          </div>
-        </div>
+        </details>
 
         <div class="planner-actions">
           <button type="submit" class="btn btn--primary btn--lg">${escapeHtml(t(lang, 'planner.searchBtn'))}</button>
           <a href="/${escapeHtml(lang)}/" id="clear-plan-btn" class="btn btn--ghost">${escapeHtml(t(lang, 'planner.clearBtn'))}</a>
-          <button type="button" id="toggle-map-btn" class="btn btn--secondary" aria-expanded="${hasItineraries ? 'true' : 'false'}" aria-controls="planner-map-shell">
-            ${escapeHtml(t(lang, hasItineraries ? 'planner.mapToggleHide' : 'planner.mapToggleShow'))}
+          <button type="button" id="toggle-map-btn" class="btn btn--secondary" aria-expanded="false" aria-controls="planner-map-shell">
+            ${escapeHtml(t(lang, 'planner.mapToggleShow'))}
           </button>
         </div>
 
@@ -502,7 +529,9 @@ export function renderPlannerPage({
   </section>
 
   <div class="container">
-    <section id="planner-map-shell" class="card map-shell"${hasItineraries ? '' : ' hidden'}>
+    ${resultsSectionHtml}
+
+    <section id="planner-map-shell" class="card map-shell" hidden>
       <div class="map-shell__bar">
         <div>
           <strong>${escapeHtml(t(lang, 'planner.mapRouteHeading'))}</strong>
@@ -532,7 +561,6 @@ export function renderPlannerPage({
       <p class="muted-note map-shell__meta">${escapeHtml(t(lang, 'planner.mapAttributionNote'))}</p>
     </section>
 
-    ${resultsSectionHtml}
     ${nearbyStopsPanelHtml}
 
     ${renderWinterBusTrack({

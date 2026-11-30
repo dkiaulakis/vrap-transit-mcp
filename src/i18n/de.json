@@ -160,7 +160,11 @@
     "nearestStopMeta": "nächste Halt. {meters} m",
     "settlementTypeLabel": "Ort",
     "streetTypeLabel": "Straße",
-    "openGoogleMaps": "Google Maps"
+    "openGoogleMaps": "Google Maps",
+    "moreOptionsToggle": "Weitere Suchoptionen (Zeit, Über, Gehradius)",
+    "detailsToggle": "Haltestellen, Hinweise & Preise",
+    "nearbyStopsToggle": "Nahe Haltestellen ({count}, bis {radius})",
+    "alertsCompact": "Hinweis ({count})"
   },
   "routes": {
     "title": "Linien & Haltestellenfahrpläne",
@@ -464,5 +468,13 @@
     "desktopHint": "Desktop: auf das Installieren-Symbol in der Adressleiste oder im Menü → App installieren klicken.",
     "inAppHint": "In-App-Browser: Menü (⋯ / ⋮) → In Safari oder Chrome öffnen tippen, dann zum Startbildschirm hinzufügen.",
     "addIconFooter": "App-Symbol auf den Startbildschirm legen"
+  },
+  "a11y": {
+    "btnLabel": "Aa",
+    "btnAria": "Textgröße und Kontrast",
+    "panelTitle": "Textgröße & Kontrast",
+    "scaleLabel": "Schrift & Elemente",
+    "highContrastLabel": "Hoher Kontrast",
+    "resetBtn": "Zurücksetzen (100 %)"
   }
 }

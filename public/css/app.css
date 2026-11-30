@@ -27,10 +27,14 @@
 }
 
 html {
-  font-size: 16px;
+  font-size: 100%;
   -webkit-text-size-adjust: 100%;
   overflow-x: clip;
 }
+
+html[data-ui-scale="115"] { font-size: 115%; }
+html[data-ui-scale="130"] { font-size: 130%; }
+html[data-ui-scale="150"] { font-size: 150%; }
 
 body {
   margin: 0;
@@ -2708,6 +2712,16 @@ a:hover {
   .hero-planner {
     padding: 10px 0 10px;
   }
+  .hero-planner--has-results .hero-stage {
+    grid-template-columns: 1fr;
+    margin-bottom: 6px;
+  }
+  .hero-planner--has-results .hero-art-card {
+    display: none;
+  }
+  .hero-planner--has-results .hero-planner__sub {
+    display: none;
+  }
   .hero-stage {
     gap: 8px;
     margin-bottom: 10px;
@@ -3237,4 +3251,287 @@ a:hover {
   :focus-visible {
     outline: 2px solid Highlight;
   }
+}
+
+/* ===== Low-Vision Aa Control, High Contrast & Scan-First Compact Cards ===== */
+.a11y-switcher {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.a11y-switcher__btn {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-control);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 800;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.a11y-switcher__btn::-webkit-details-marker {
+  display: none;
+}
+
+.a11y-switcher__menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  width: min(290px, calc(100vw - 24px));
+  padding: 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-control);
+  background: var(--bg-surface);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+}
+
+.a11y-switcher[open] > .a11y-switcher__menu {
+  display: grid;
+  gap: 10px;
+}
+
+.a11y-switcher__title {
+  font-weight: 800;
+  font-size: 0.92rem;
+  color: var(--text-primary);
+}
+
+.a11y-switcher__group-label {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.a11y-switcher__scales {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.a11y-scale-btn,
+.a11y-contrast-btn,
+.a11y-reset-btn {
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border-control);
+  background: var(--bg-muted);
+  color: var(--text-primary);
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.a11y-scale-btn.is-active,
+.a11y-contrast-btn.is-active {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: #FFFFFF;
+}
+
+/* Scan-first compact card layout & progressive disclosure */
+.itinerary-card {
+  padding: 12px 14px;
+  gap: 8px;
+}
+
+.itinerary-card__scan-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.itinerary-card__scan-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.itinerary-card__price {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-muted);
+  border: 1px solid var(--border-subtle);
+  font-weight: 800;
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.itinerary-card__scan-route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.itinerary-card__stops-summary {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.itinerary-card__walk-tag {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.itinerary-details,
+.planner-more-options,
+.nearby-stops-disclosure {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 8px;
+}
+
+.planner-more-options {
+  margin-top: 8px;
+}
+
+.itinerary-details__summary,
+.planner-more-options__summary,
+.nearby-stops-disclosure__summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 2px;
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--brand-primary);
+  cursor: pointer;
+  list-style: none;
+  max-width: 100%;
+}
+
+.itinerary-details__summary::-webkit-details-marker,
+.planner-more-options__summary::-webkit-details-marker,
+.nearby-stops-disclosure__summary::-webkit-details-marker {
+  display: none;
+}
+
+.itinerary-details__summary::after,
+.planner-more-options__summary::after,
+.nearby-stops-disclosure__summary::after {
+  content: '▾';
+  font-size: 0.9em;
+  flex-shrink: 0;
+}
+
+.itinerary-details[open] .itinerary-details__summary::after,
+.planner-more-options[open] .planner-more-options__summary::after,
+.nearby-stops-disclosure[open] .nearby-stops-disclosure__summary::after {
+  content: '▴';
+}
+
+.itinerary-details__body,
+.planner-more-options__body,
+.nearby-stops-disclosure__body {
+  display: none;
+}
+
+.itinerary-details[open] > .itinerary-details__body,
+.planner-more-options[open] > .planner-more-options__body,
+.nearby-stops-disclosure[open] > .nearby-stops-disclosure__body {
+  display: grid;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+/* Overflow-proof scaling at 150% on 360px/375px */
+@media (max-width: 640px) {
+  .site-header__inner {
+    gap: 6px;
+  }
+  .brand {
+    min-width: 0;
+    flex: 1 1 0;
+  }
+  .brand__sub {
+    display: none;
+  }
+  .mobile-header-util {
+    padding: 6px 8px;
+  }
+  .lang-switcher__btn {
+    padding: 0 8px;
+  }
+  html[data-ui-scale="150"] .mobile-header-util__label {
+    display: none;
+  }
+  html[data-ui-scale="130"] .container,
+  html[data-ui-scale="150"] .container {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  html[data-ui-scale="130"] .itinerary-card__times,
+  html[data-ui-scale="150"] .itinerary-card__times {
+    font-size: 1.05rem;
+  }
+  html[data-ui-scale="150"] .a11y-switcher__btn {
+    padding: 0 6px;
+    min-width: 40px;
+  }
+}
+
+html[data-ui-scale] .card,
+html[data-ui-scale] .itinerary-card,
+html[data-ui-scale] .section-head,
+html[data-ui-scale] .planner-form,
+html[data-ui-scale] .planner-form__row,
+html[data-ui-scale] .field-group,
+html[data-ui-scale] .datetime-group,
+html[data-ui-scale] .btn {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* High contrast mode */
+html[data-contrast="high"] {
+  --bg-page: #FFFFFF;
+  --bg-surface: #FFFFFF;
+  --bg-muted: #E2E8F0;
+  --text-primary: #000000;
+  --text-secondary: #000000;
+  --text-muted: #0F172A;
+  --border-subtle: #0F172A;
+  --border-control: #0F172A;
+  --brand-primary: #063831;
+  --brand-primary-hover: #04241F;
+  --brand-accent: #8F1116;
+}
+
+html[data-contrast="high"] .card,
+html[data-contrast="high"] .input,
+html[data-contrast="high"] .btn,
+html[data-contrast="high"] .route-pill,
+html[data-contrast="high"] .badge,
+html[data-contrast="high"] .a11y-switcher__btn,
+html[data-contrast="high"] .lang-switcher__btn {
+  border-color: #0F172A;
+  border-width: 2px;
+}
+
+html[data-contrast="high"] :focus-visible {
+  outline: 3px solid #0F172A;
+  outline-offset: 2px;
 }

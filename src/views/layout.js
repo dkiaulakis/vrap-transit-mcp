@@ -244,6 +244,7 @@ export function renderLayout({
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="text-scale" content="scale">
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}">
   <meta name="robots" content="index, follow">
@@ -297,6 +298,24 @@ export function renderLayout({
       </nav>
 
       <a class="mobile-header-util${activeNav === 'lostFound' ? ' is-active' : ''}" href="/${escapeHtml(lang)}/lost-found" aria-label="${escapeHtml(t(lang, 'nav.lostFound'))}">${renderNavIcon('bag')}<span class="mobile-header-util__label">${escapeHtml(t(lang, 'nav.lostFound'))}</span></a>
+
+      <details id="a11y-switcher" class="a11y-switcher">
+        <summary class="a11y-switcher__btn" aria-label="${escapeHtml(t(lang, 'a11y.btnAria'))}">
+          <span class="a11y-switcher__glyph" aria-hidden="true">${escapeHtml(t(lang, 'a11y.btnLabel'))}</span>
+        </summary>
+        <div class="a11y-switcher__menu" role="group" aria-label="${escapeHtml(t(lang, 'a11y.panelTitle'))}">
+          <div class="a11y-switcher__title">${escapeHtml(t(lang, 'a11y.panelTitle'))}</div>
+          <div class="a11y-switcher__group-label">${escapeHtml(t(lang, 'a11y.scaleLabel'))}</div>
+          <div class="a11y-switcher__scales">
+            <button type="button" class="a11y-scale-btn is-active" data-scale-choice="100" aria-pressed="true">100%</button>
+            <button type="button" class="a11y-scale-btn" data-scale-choice="115" aria-pressed="false">115%</button>
+            <button type="button" class="a11y-scale-btn" data-scale-choice="130" aria-pressed="false">130%</button>
+            <button type="button" class="a11y-scale-btn" data-scale-choice="150" aria-pressed="false">150%</button>
+          </div>
+          <button type="button" class="a11y-contrast-btn" data-contrast-toggle aria-pressed="false">${escapeHtml(t(lang, 'a11y.highContrastLabel'))}</button>
+          <button type="button" class="a11y-reset-btn" data-a11y-reset>${escapeHtml(t(lang, 'a11y.resetBtn'))}</button>
+        </div>
+      </details>
 
       <details class="lang-switcher">
         <summary class="lang-switcher__btn" aria-label="${escapeHtml(t(lang, 'nav.languageSwitcherAria'))}">

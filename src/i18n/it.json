@@ -160,7 +160,11 @@
     "nearestStopMeta": "fermata più vicina {meters} m",
     "settlementTypeLabel": "Località",
     "streetTypeLabel": "Via",
-    "openGoogleMaps": "Google Maps"
+    "openGoogleMaps": "Google Maps",
+    "moreOptionsToggle": "Altre opzioni (orario, via, raggio a piedi)",
+    "detailsToggle": "Fermate, indicazioni e tariffe",
+    "nearbyStopsToggle": "Fermate vicine ({count}, entro {radius})",
+    "alertsCompact": "Avviso ({count})"
   },
   "routes": {
     "title": "Linee e orari alle fermate",
@@ -464,5 +468,13 @@
     "desktopHint": "Desktop: clicca l’icona Installa nella barra degli indirizzi o nel menu → Installa app.",
     "inAppHint": "Browser in-app: tocca menu (⋯ / ⋮) → Apri in Safari o Chrome, poi aggiungi l’icona alla schermata Home.",
     "addIconFooter": "Aggiungi icona app alla schermata"
+  },
+  "a11y": {
+    "btnLabel": "Aa",
+    "btnAria": "Dimensione testo e contrasto",
+    "panelTitle": "Testo e contrasto",
+    "scaleLabel": "Testo e interfaccia",
+    "highContrastLabel": "Alto contrasto",
+    "resetBtn": "Ripristina (100%)"
   }
 }

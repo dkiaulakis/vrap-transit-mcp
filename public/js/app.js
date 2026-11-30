@@ -221,16 +221,91 @@
     setCollapsed(collapsed, false);
   }
 
-  // 2. Close language switcher on outside click or Escape
-  const langSwitcher = document.querySelector('.lang-switcher');
-  if (langSwitcher) {
-    document.addEventListener('click', (ev) => {
-      if (!langSwitcher.contains(ev.target)) langSwitcher.removeAttribute('open');
+  // 2. Accessibility text/UI scaling & high contrast + close header switchers on outside click or Escape
+  const UI_SCALE_STORAGE = 'vrap_ui_scale';
+  const HIGH_CONTRAST_STORAGE = 'vrap_high_contrast';
+  const a11ySwitcher = document.getElementById('a11y-switcher');
+
+  function applyUiScale(scaleVal, persist = true) {
+    const allowed = ['100', '115', '130', '150'];
+    const clean = allowed.includes(String(scaleVal)) ? String(scaleVal) : '100';
+    if (clean === '100') {
+      delete document.documentElement.dataset.uiScale;
+    } else {
+      document.documentElement.dataset.uiScale = clean;
+    }
+    if (persist) {
+      try {
+        if (clean === '100') localStorage.removeItem(UI_SCALE_STORAGE);
+        else localStorage.setItem(UI_SCALE_STORAGE, clean);
+      } catch {
+        // ignore storage restrictions
+      }
+    }
+    if (a11ySwitcher) {
+      a11ySwitcher.querySelectorAll('[data-scale-choice]').forEach((btn) => {
+        const active = btn.dataset.scaleChoice === clean;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+    }
+  }
+
+  function applyHighContrast(enabled, persist = true) {
+    const active = Boolean(enabled);
+    if (active) {
+      document.documentElement.dataset.contrast = 'high';
+    } else {
+      delete document.documentElement.dataset.contrast;
+    }
+    if (persist) {
+      try {
+        if (active) localStorage.setItem(HIGH_CONTRAST_STORAGE, 'high');
+        else localStorage.removeItem(HIGH_CONTRAST_STORAGE);
+      } catch {
+        // ignore storage restrictions
+      }
+    }
+    const hcBtn = a11ySwitcher?.querySelector('[data-contrast-toggle]');
+    if (hcBtn) {
+      hcBtn.classList.toggle('is-active', active);
+      hcBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  }
+
+  try {
+    applyUiScale(localStorage.getItem(UI_SCALE_STORAGE) || '100', false);
+    applyHighContrast(localStorage.getItem(HIGH_CONTRAST_STORAGE) === 'high', false);
+  } catch {
+    applyUiScale('100', false);
+    applyHighContrast(false, false);
+  }
+
+  if (a11ySwitcher) {
+    a11ySwitcher.querySelectorAll('[data-scale-choice]').forEach((btn) => {
+      btn.addEventListener('click', () => applyUiScale(btn.dataset.scaleChoice, true));
     });
-    document.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape') langSwitcher.removeAttribute('open');
+    a11ySwitcher.querySelector('[data-contrast-toggle]')?.addEventListener('click', () => {
+      const next = document.documentElement.dataset.contrast !== 'high';
+      applyHighContrast(next, true);
+    });
+    a11ySwitcher.querySelector('[data-a11y-reset]')?.addEventListener('click', () => {
+      applyUiScale('100', true);
+      applyHighContrast(false, true);
     });
   }
+
+  const langSwitcher = document.querySelector('.lang-switcher');
+  document.addEventListener('click', (ev) => {
+    if (langSwitcher && !langSwitcher.contains(ev.target)) langSwitcher.removeAttribute('open');
+    if (a11ySwitcher && !a11ySwitcher.contains(ev.target)) a11ySwitcher.removeAttribute('open');
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      if (langSwitcher) langSwitcher.removeAttribute('open');
+      if (a11ySwitcher) a11ySwitcher.removeAttribute('open');
+    }
+  });
 
   // 3. Place autocomplete attachment
   function attachAutocomplete(input, hiddenIdInput) {
@@ -633,8 +708,13 @@
     const toggleBtn = document.getElementById('toggle-map-btn');
     if (!shell || !canvas) return;
 
-    shell.hidden = false;
-    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+    if (mapOpts.openShell !== false) {
+      shell.hidden = false;
+      if (toggleBtn) {
+        toggleBtn.setAttribute('aria-expanded', 'true');
+        toggleBtn.textContent = tr('mapToggleHide', 'Hide map');
+      }
+    }
 
     await loadMapLibreAssets();
     if (!window.maplibregl) return;
@@ -1270,7 +1350,8 @@
     pageData.page === 'planner' &&
     ((Array.isArray(pageData.itineraries) && pageData.itineraries.length > 0) ||
       (Array.isArray(pageData.nearbyOriginStops) && pageData.nearbyOriginStops.length > 0)) &&
-    mapShell
+    mapShell &&
+    !mapShell.hidden
   ) {
     renderItineraryOnMap(0);
   }
@@ -1285,13 +1366,17 @@
       } else {
         mapShell.hidden = true;
         toggleMapBtn.setAttribute('aria-expanded', 'false');
+        toggleMapBtn.textContent = tr('mapToggleShow', 'Show map');
       }
     });
   }
   if (hideMapBtn && mapShell) {
     hideMapBtn.addEventListener('click', () => {
       mapShell.hidden = true;
-      if (toggleMapBtn) toggleMapBtn.setAttribute('aria-expanded', 'false');
+      if (toggleMapBtn) {
+        toggleMapBtn.setAttribute('aria-expanded', 'false');
+        toggleMapBtn.textContent = tr('mapToggleShow', 'Show map');
+      }
     });
   }
 
@@ -1403,7 +1488,7 @@
     const card = el('article', 'card itinerary-card');
     card.dataset.itineraryIndex = String(idx);
 
-    const header = el('header', 'itinerary-card__header');
+    const header = el('header', 'itinerary-card__scan-top');
     const times = el('div', 'itinerary-card__times tabular-nums');
     times.append(
       el('strong', '', itin.departureHm),
@@ -1412,32 +1497,22 @@
       document.createTextNode(' '),
       el('span', 'itinerary-card__duration', `(${itin.durationMin} ${minsUnit})`),
     );
-    const badges = el('div', 'itinerary-card__badges');
+    const scanMeta = el('div', 'itinerary-card__scan-meta');
     const transferText =
       itin.transfers === 0
         ? tr('directBadge', 'Direct')
         : tr('transfersBadge', 'Transfers: {count}', { count: itin.transfers });
-    badges.append(el('span', itin.transfers === 0 ? 'badge badge--direct' : 'badge badge--transfer', transferText));
-    if (itin.boardingStopMeta?.isNearbyAlternate) {
-      badges.append(
-        el(
-          'span',
-          'badge badge--nearby',
-          tr('nearbyBoardingBadge', 'Nearby stop · {meters} m ({minutes} min walk)', {
-            meters: itin.boardingStopMeta.distanceM ?? 0,
-            minutes: itin.boardingStopMeta.walkMinutes ?? 0,
-          }),
-        ),
-      );
-    }
-    if (itin.includesCityConnector) {
-      badges.append(el('span', 'badge badge--city-connector', tr('cityConnectorBadge', 'Vilnius City (JUDU)')));
-    }
-    badges.append(el('span', 'itinerary-card__dist tabular-nums', `${itin.distanceKm} km`));
-    header.append(times, badges);
+    scanMeta.append(
+      el('span', itin.transfers === 0 ? 'badge badge--direct' : 'badge badge--transfer', transferText),
+      el('span', 'itinerary-card__price tabular-nums', `${Number(itin.fare?.full || 0).toFixed(2)} €`),
+    );
+    header.append(times, scanMeta);
 
-    const routesStrip = el('div', 'itinerary-card__routes');
     const busLegs = (itin.legs || []).filter((l) => l.mode === 'bus');
+    const firstBus = busLegs[0] || (itin.legs && itin.legs[0]);
+    const lastBus = busLegs[busLegs.length - 1] || (itin.legs && itin.legs[itin.legs.length - 1]);
+    const scanRoute = el('div', 'itinerary-card__scan-route');
+    const routesStrip = el('div', 'itinerary-card__routes');
     busLegs.forEach((l, bIdx) => {
       if (bIdx > 0) routesStrip.appendChild(el('span', 'route-arrow', '→'));
       const bg = /^[0-9a-fA-F]{6}$/.test(String(l.routeColor || '')) ? `#${l.routeColor}` : '#0E4D44';
@@ -1446,6 +1521,22 @@
       pill.style.color = contrastTextForHex(bg);
       routesStrip.appendChild(pill);
     });
+    scanRoute.appendChild(routesStrip);
+    if (firstBus && lastBus) {
+      scanRoute.appendChild(el('span', 'itinerary-card__stops-summary', `${firstBus.fromName} → ${lastBus.toName}`));
+    }
+    if (itin.boardingStopMeta?.isNearbyAlternate) {
+      scanRoute.appendChild(
+        el(
+          'span',
+          'itinerary-card__walk-tag tabular-nums',
+          `· ${itin.boardingStopMeta.distanceM ?? 0} m (${itin.boardingStopMeta.walkMinutes ?? 0} ${minsUnit})`,
+        ),
+      );
+    }
+    if (itin.includesCityConnector) {
+      scanRoute.appendChild(el('span', 'badge badge--city-connector', tr('cityConnectorBadge', 'Vilnius City (JUDU)')));
+    }
 
     const legList = el('ol', 'leg-list');
     itin.legs.forEach((leg) => {
@@ -1594,8 +1685,17 @@
     mapBtn.dataset.itineraryIndex = String(idx);
     footer.append(fare, mapBtn);
 
-    const cardParts = [header, routesStrip];
-    if ((itin.alerts && itin.alerts.length > 0) || (itin.overrides && itin.overrides.length > 0)) {
+    const alertCount = (itin.alerts ? itin.alerts.length : 0) + (itin.overrides ? itin.overrides.length : 0);
+    const details = el('details', 'itinerary-details');
+    const summary = el('summary', 'itinerary-details__summary');
+    summary.appendChild(el('span', '', tr('detailsToggle', 'Stops, guidance & fares')));
+    if (alertCount > 0) {
+      summary.appendChild(el('span', 'badge badge--transfer', tr('alertsCompact', 'Notice ({count})', { count: alertCount })));
+    } else {
+      summary.appendChild(el('span', 'itinerary-card__dist tabular-nums', `${itin.distanceKm} km`));
+    }
+    const detailsBody = el('div', 'itinerary-details__body');
+    if (alertCount > 0) {
       const alertBox = el('div', 'itinerary-alerts');
       (itin.alerts || []).forEach((a) => {
         const chip = el(
@@ -1617,9 +1717,9 @@
           ),
         );
       });
-      cardParts.push(alertBox);
+      detailsBody.appendChild(alertBox);
     }
-    cardParts.push(legList);
+    detailsBody.appendChild(legList);
     if (itin.includesCityConnector) {
       const juduBox = el('div', 'judu-guidance-box');
       juduBox.appendChild(el('p', 'judu-guidance-box__text', tr('juduGuidanceHint', 'Separate city ticket applies.')));
@@ -1632,10 +1732,11 @@
       schemaLink.target = '_blank';
       schemaLink.rel = 'noopener noreferrer';
       juduBox.appendChild(schemaLink);
-      cardParts.push(juduBox);
+      detailsBody.appendChild(juduBox);
     }
-    cardParts.push(footer);
-    card.append(...cardParts);
+    detailsBody.appendChild(footer);
+    details.append(summary, detailsBody);
+    card.append(header, scanRoute, details);
     return card;
   }
 
@@ -1650,12 +1751,23 @@
     const effRadius = rawRadius === 0 ? 1000 : rawRadius;
     const radiusLabel = effRadius >= 1000 ? `${effRadius / 1000} km` : `${effRadius} m`;
 
-    const head = el('div', 'section-head');
-    head.append(
-      el('h2', '', tr('nearbyStopsTitle', 'Nearby stops (within {radius}) & next departures', { radius: radiusLabel })),
-      el('span', 'tabular-nums', String(nearbyStops.length)),
+    const disclosure = el('details', 'nearby-stops-disclosure');
+    const summary = el('summary', 'nearby-stops-disclosure__summary');
+    summary.append(
+      el(
+        'span',
+        'nearby-stops-disclosure__label',
+        tr('nearbyStopsToggle', 'Nearby stops ({count}, within {radius})', {
+          count: nearbyStops.length,
+          radius: radiusLabel,
+        }),
+      ),
+      el('span', 'badge badge--transfer', String(nearbyStops.length)),
     );
-    nearbyPanel.append(head, el('p', 'muted-note', tr('nearbyStopsSub', '')));
+    disclosure.appendChild(summary);
+
+    const bodyWrap = el('div', 'nearby-stops-disclosure__body');
+    bodyWrap.appendChild(el('p', 'muted-note', tr('nearbyStopsSub', '')));
 
     const grid = el('div', 'nearby-stops-grid');
     nearbyStops.forEach((ns) => {
@@ -1723,7 +1835,9 @@
       card.appendChild(actions);
       grid.appendChild(card);
     });
-    nearbyPanel.appendChild(grid);
+    bodyWrap.appendChild(grid);
+    disclosure.appendChild(bodyWrap);
+    nearbyPanel.appendChild(disclosure);
     nearbyPanel.hidden = false;
   }
 
@@ -1837,8 +1951,12 @@
         } else {
           resultsEl.append(sectionHead, list);
         }
-        if (mapShell) {
+        document.querySelector('.hero-planner')?.classList.add('hero-planner--has-results');
+        if (mapShell && !mapShell.hidden) {
           renderItineraryOnMap(0);
+        } else if (mapShell && toggleMapBtn) {
+          toggleMapBtn.textContent = tr('mapToggleShow', 'Show map');
+          toggleMapBtn.setAttribute('aria-expanded', 'false');
         }
       } catch {
         plannerForm.submit();

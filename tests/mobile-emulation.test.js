@@ -295,3 +295,149 @@ test('Android Chrome mobile UX: planner form above the fold, walkRadiusM control
     await ctx.close();
   }
 });
+
+function seedCompactJourneyDb(db) {
+  db.prepare(`
+    INSERT INTO routes (route_id, agency_id, route_short_name, route_long_name, route_type, route_color, route_text_color, corridor_slug, norm_name)
+    VALUES ('144', 'vrap', '144', 'Vilnius – Nemenčinėlė', 3, '0E4D44', 'FFFFFF', 'nemencinele', '144 vilnius nemencinele')
+  `).run();
+  const insStop = db.prepare(`
+    INSERT INTO stops (stop_id, stop_name, norm_name, stop_lat, stop_lon, wheelchair_boarding)
+    VALUES (?, ?, ?, ?, ?, 1)
+  `);
+  const insFts = db.prepare(`INSERT INTO stops_fts (stop_id, stop_name, norm_name) VALUES (?, ?, ?)`);
+  insStop.run('ST_NEM', 'Nemenčinėlė', 'nemencinele', 54.8350, 25.4300);
+  insFts.run('ST_NEM', 'Nemenčinėlė', 'nemencinele');
+  insStop.run('ST_NEM_K', 'Nemenčinėlės k.', 'nemencineles k', 54.8375, 25.4325);
+  insFts.run('ST_NEM_K', 'Nemenčinėlės k.', 'nemencineles k');
+  insStop.run('ST_SIETYNAS', 'Sietyno st.', 'sietyno st', 54.7100, 25.2400);
+  insFts.run('ST_SIETYNAS', 'Sietyno st.', 'sietyno st');
+  db.prepare(`
+    INSERT INTO calendar (service_id, monday, tuesday, wednesday, thursday, friday, saturday, sunday, start_date, end_date)
+    VALUES ('SVC_DAILY', 1, 1, 1, 1, 1, 1, 1, '20260101', '20261231')
+  `).run();
+  db.prepare(`
+    INSERT INTO trips (trip_id, route_id, service_id, trip_headsign, direction_id, shape_id, wheelchair_accessible, bikes_allowed)
+    VALUES ('T_144_1', '144', 'SVC_DAILY', 'Vilnius (Sietyno st.)', 0, NULL, 1, 0)
+  `).run();
+  db.prepare(`
+    INSERT INTO stop_times (trip_id, arrival_sec, departure_sec, stop_id, stop_sequence)
+    VALUES ('T_144_1', 21960, 21960, 'ST_NEM', 1),
+           ('T_144_1', 25920, 25920, 'ST_SIETYNAS', 2)
+  `).run();
+}
+
+test('Mobile 375x812 & 360x780: compact scan-first journey cards, results before collapsed map, and 150% low-vision scale + high contrast', {
+  skip: playwright ? false : 'playwright not installed',
+  timeout: 120000,
+}, async (t) => {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  initSchema(db);
+  seedAlerts(db, 2);
+  seedCompactJourneyDb(db);
+  const app = createApp(db, { baseUrl: 'http://127.0.0.1' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  const browser = await playwright.chromium.launch();
+  t.after(async () => {
+    await browser.close();
+    srv.server.close();
+    db.close();
+  });
+
+  const viewports = [
+    { name: 'standard 375', width: 375, height: 812, dpr: 2 },
+    PHONES[0],
+  ];
+
+  for (const vp of viewports) {
+    const ctx = await browser.newContext({
+      userAgent: ANDROID_UA,
+      viewport: { width: vp.width, height: vp.height },
+      deviceScaleFactor: vp.dpr,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await ctx.newPage();
+    await page.goto(
+      `${srv.baseUrl}/lt/?from=stop%3AST_NEM&to=stop%3AST_SIETYNAS&date=2026-11-24&timeHm=05%3A30`,
+      { waitUntil: 'networkidle' },
+    );
+
+    const initial = await page.evaluate(() => {
+      const card = document.querySelector('.itinerary-card');
+      const details = card?.querySelector('details.itinerary-details');
+      const legList = card?.querySelector('.leg-list');
+      const mapShell = document.getElementById('planner-map-shell');
+      const nearbyDetails = document.querySelector('details.nearby-stops-disclosure');
+      return {
+        docW: document.documentElement.scrollWidth,
+        vw: window.innerWidth,
+        cardCount: document.querySelectorAll('.itinerary-card').length,
+        cardHeight: card ? Math.round(card.getBoundingClientRect().height) : 9999,
+        cardText: card?.textContent || '',
+        detailsExists: Boolean(details),
+        detailsOpen: details ? details.open : true,
+        legHeight: legList ? Math.round(legList.getBoundingClientRect().height) : 9999,
+        mapHidden: mapShell ? mapShell.hidden : false,
+        nearbyExists: Boolean(nearbyDetails),
+        nearbyOpen: nearbyDetails ? nearbyDetails.open : true,
+      };
+    });
+
+    assert.ok(initial.docW <= initial.vw, `${vp.name}: initial horizontal overflow ${initial.docW} > ${initial.vw}`);
+    assert.ok(initial.cardCount >= 1, `${vp.name}: expected at least 1 itinerary card`);
+    assert.equal(initial.mapHidden, true, `${vp.name}: #planner-map-shell must start collapsed`);
+    assert.equal(initial.detailsExists, true, `${vp.name}: card must contain details.itinerary-details`);
+    assert.equal(initial.detailsOpen, false, `${vp.name}: itinerary-details must start collapsed`);
+    assert.equal(initial.legHeight, 0, `${vp.name}: .leg-list must be collapsed initially`);
+    assert.ok(initial.cardHeight <= 220, `${vp.name}: compact scan card too tall (${initial.cardHeight}px > 220px)`);
+    assert.match(initial.cardText, /06:06/, `${vp.name}: departure time must be immediately visible`);
+    assert.match(initial.cardText, /07:12/, `${vp.name}: arrival time must be immediately visible`);
+    assert.match(initial.cardText, /144/, `${vp.name}: route pill must be visible`);
+    if (initial.nearbyExists) {
+      assert.equal(initial.nearbyOpen, false, `${vp.name}: nearby stops disclosure must start collapsed`);
+    }
+
+    // Expanding details reveals leg list
+    await page.click('.itinerary-card details.itinerary-details > summary');
+    const expandedLegHeight = await page.evaluate(() =>
+      Math.round(document.querySelector('.itinerary-card .leg-list')?.getBoundingClientRect().height || 0),
+    );
+    assert.ok(expandedLegHeight > 0, `${vp.name}: clicking details summary must expand .leg-list`);
+
+    // Open header Aa switcher, set 150% scale + High Contrast, verify no horizontal overflow and persistence across reload
+    await page.click('#a11y-switcher > summary');
+    await page.click('#a11y-switcher [data-scale-choice="150"]');
+    await page.click('#a11y-switcher [data-contrast-toggle]');
+
+    const scaled = await page.evaluate(() => ({
+      uiScale: document.documentElement.dataset.uiScale || '',
+      contrast: document.documentElement.dataset.contrast || '',
+      rootFontPx: parseFloat(getComputedStyle(document.documentElement).fontSize),
+      docW: document.documentElement.scrollWidth,
+      vw: window.innerWidth,
+    }));
+    assert.equal(scaled.uiScale, '150');
+    assert.equal(scaled.contrast, 'high');
+    assert.ok(scaled.rootFontPx >= 22, `${vp.name}: 150% scale must raise root font-size >= 22px (got ${scaled.rootFontPx})`);
+    assert.ok(scaled.docW <= scaled.vw, `${vp.name}: 150% scale caused horizontal overflow (${scaled.docW} > ${scaled.vw})`);
+
+    await page.reload({ waitUntil: 'networkidle' });
+    const persisted = await page.evaluate(() => ({
+      uiScale: document.documentElement.dataset.uiScale || '',
+      contrast: document.documentElement.dataset.contrast || '',
+      rootFontPx: parseFloat(getComputedStyle(document.documentElement).fontSize),
+      docW: document.documentElement.scrollWidth,
+      vw: window.innerWidth,
+    }));
+    assert.equal(persisted.uiScale, '150');
+    assert.equal(persisted.contrast, 'high');
+    assert.ok(persisted.rootFontPx >= 22);
+    assert.ok(persisted.docW <= persisted.vw, `${vp.name}: overflow after reload (${persisted.docW} > ${persisted.vw})`);
+
+    await ctx.close();
+  }
+});

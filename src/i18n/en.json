@@ -160,7 +160,11 @@
     "nearestStopMeta": "nearest stop {meters} m",
     "settlementTypeLabel": "Settlement",
     "streetTypeLabel": "Street",
-    "openGoogleMaps": "Google Maps"
+    "openGoogleMaps": "Google Maps",
+    "moreOptionsToggle": "More search options (time, via, walk radius)",
+    "detailsToggle": "Stops, guidance & fares",
+    "nearbyStopsToggle": "Nearby stops ({count}, within {radius})",
+    "alertsCompact": "Notice ({count})"
   },
   "routes": {
     "title": "Routes & Stop Timetables",
@@ -464,5 +468,13 @@
     "desktopHint": "Desktop: click the Install icon in the address bar or browser menu → Install app.",
     "inAppHint": "In-app browser: tap menu (⋯ / ⋮) → Open in Safari or Chrome, then add the app icon to your home screen.",
     "addIconFooter": "Add app icon to phone or desktop"
+  },
+  "a11y": {
+    "btnLabel": "Aa",
+    "btnAria": "Text size and contrast",
+    "panelTitle": "Text size & contrast",
+    "scaleLabel": "Text & UI size",
+    "highContrastLabel": "High contrast",
+    "resetBtn": "Reset (100%)"
   }
 }

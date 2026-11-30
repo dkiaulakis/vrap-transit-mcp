@@ -160,7 +160,11 @@
     "nearestStopMeta": "arrêt proche {meters} m",
     "settlementTypeLabel": "Localité",
     "streetTypeLabel": "Rue",
-    "openGoogleMaps": "Google Maps"
+    "openGoogleMaps": "Google Maps",
+    "moreOptionsToggle": "Plus d’options (horaire, via, rayon à pied)",
+    "detailsToggle": "Arrêts, indications et tarifs",
+    "nearbyStopsToggle": "Arrêts proches ({count}, jusqu’à {radius})",
+    "alertsCompact": "Avis ({count})"
   },
   "routes": {
     "title": "Lignes et horaires aux arrêts",
@@ -464,5 +468,13 @@
     "desktopHint": "Ordinateur : cliquez sur l’icône d’installation dans la barre d’adresse ou le menu → Installer.",
     "inAppHint": "Navigateur intégré : touchez le menu (⋯ / ⋮) → Ouvrir dans Safari ou Chrome, puis ajoutez l’icône à l’écran d’accueil.",
     "addIconFooter": "Ajouter l’icône sur l’écran d’accueil"
+  },
+  "a11y": {
+    "btnLabel": "Aa",
+    "btnAria": "Taille du texte et contraste",
+    "panelTitle": "Taille du texte et contraste",
+    "scaleLabel": "Texte et interface",
+    "highContrastLabel": "Contraste élevé",
+    "resetBtn": "Réinitialiser (100 %)"
   }
 }

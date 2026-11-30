@@ -160,7 +160,11 @@
     "nearestStopMeta": "ближ. ост. {meters} м",
     "settlementTypeLabel": "Населённый пункт",
     "streetTypeLabel": "Улица",
-    "openGoogleMaps": "Google Maps"
+    "openGoogleMaps": "Google Maps",
+    "moreOptionsToggle": "Доп. параметры поиска (время, через, радиус)",
+    "detailsToggle": "Остановки, пересадки и билеты",
+    "nearbyStopsToggle": "Ближайшие остановки ({count}, до {radius})",
+    "alertsCompact": "Уведомление ({count})"
   },
   "routes": {
     "title": "Маршруты и расписания остановок",
@@ -464,5 +468,13 @@
     "desktopHint": "На компьютере: нажмите значок установки в адресной строке или меню браузера → «Установить».",
     "inAppHint": "Встроенный браузер: откройте меню (⋯ / ⋮) → «Открыть в Safari / Chrome», затем добавьте иконку на экран.",
     "addIconFooter": "Добавить иконку приложения на экран"
+  },
+  "a11y": {
+    "btnLabel": "Аа",
+    "btnAria": "Размер текста и контраст",
+    "panelTitle": "Размер текста и контраст",
+    "scaleLabel": "Шрифт и элементы",
+    "highContrastLabel": "Высокий контраст",
+    "resetBtn": "Сбросить (100%)"
   }
 }

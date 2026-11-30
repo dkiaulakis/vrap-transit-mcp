@@ -526,7 +526,15 @@ test('Intermodal JUDU connector catalog separation, SSR badges, pageData.i18n, a
   assert.match(ssrPlannerHtml, /fare-note/);
   const plannerMapMatch = ssrPlannerHtml.match(/<section id="planner-map-shell"[^>]*>/);
   assert.ok(plannerMapMatch, 'Expected #planner-map-shell on SSR search results');
-  assert.ok(!/\bhidden\b/.test(plannerMapMatch[0]), 'Planner map shell must open visible by default when search has itineraries');
+  assert.ok(/\bhidden\b/.test(plannerMapMatch[0]), 'Planner map shell must stay collapsed (hidden) by default so results lead on mobile');
+  assert.ok(
+    ssrPlannerHtml.indexOf('id="planner-results"') < ssrPlannerHtml.indexOf('id="planner-map-shell"'),
+    '#planner-results must appear before #planner-map-shell in planner DOM',
+  );
+  assert.match(ssrPlannerHtml, /<meta\s+name="text-scale"\s+content="scale"/i, 'Expected <meta name="text-scale" content="scale">');
+  assert.match(ssrPlannerHtml, /id="a11y-switcher"/, 'Expected #a11y-switcher low-vision control in header');
+  const detailsMatch = ssrPlannerHtml.match(/<details class="itinerary-details"[^>]*>/);
+  assert.ok(detailsMatch && !/\bopen\b/.test(detailsMatch[0]), 'Itinerary <details class="itinerary-details"> must render collapsed by default');
   assert.match(ssrPlannerHtml, /class="leg-guidance"/);
   assert.match(ssrPlannerHtml, /class="judu-guidance-box"/);
   const juduLinkMatch = ssrPlannerHtml.match(/<a class="judu-schema-link"[^>]*>/);
@@ -807,14 +815,14 @@ test('Info hygiene sanitizer, governance filtering, cross-origin media headers, 
   assert.ok(alertsLtHtml.includes('Tik aktyvūs (1)'));
   assert.ok(!alertsLtHtml.includes('Išsaugoti informaciniai puslapiai'));
 
-  // 6. SSR planner with itineraries shows mapToggleHide on #toggle-map-btn matching expanded map shell
+  // 6. SSR planner with itineraries keeps map collapsed on initial load with mapToggleShow on #toggle-map-btn
   const planLtHtml = await (
     await fetch(`${srv.baseUrl}/lt/?from=stop:ST_VILNIUS&to=stop:ST_NEMENCINE&date=2026-11-24&timeHm=07:30`)
   ).text();
   const toggleBtnMatch = planLtHtml.match(/<button[^>]*id="toggle-map-btn"[^>]*>([\s\S]*?)<\/button>/);
   assert.ok(toggleBtnMatch, 'Expected #toggle-map-btn on planner page');
-  assert.ok(toggleBtnMatch[0].includes('aria-expanded="true"'));
-  assert.equal(toggleBtnMatch[1].trim(), 'Slėpti žemėlapį');
+  assert.ok(toggleBtnMatch[0].includes('aria-expanded="false"'));
+  assert.equal(toggleBtnMatch[1].trim(), 'Rodyti žemėlapį');
 });
 
 test('Expandable/collapsible top announcement carousel replaces permanent close button across single and multi-alert states', async (t) => {

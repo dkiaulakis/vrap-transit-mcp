@@ -160,7 +160,11 @@
     "nearestStopMeta": "najbl. przystanek {meters} m",
     "settlementTypeLabel": "Miejscowość",
     "streetTypeLabel": "Ulica",
-    "openGoogleMaps": "Google Maps"
+    "openGoogleMaps": "Google Maps",
+    "moreOptionsToggle": "Więcej opcji wyszukiwania (czas, przez, promień)",
+    "detailsToggle": "Przystanki, wskazówki i bilety",
+    "nearbyStopsToggle": "Pobliskie przystanki ({count}, do {radius})",
+    "alertsCompact": "Komunikat ({count})"
   },
   "routes": {
     "title": "Linie i rozkłady przystankowe",
@@ -464,5 +468,13 @@
     "desktopHint": "Komputer: kliknij ikonę instalacji w pasku adresu lub menu przeglądarki → Zainstaluj.",
     "inAppHint": "Przeglądarka w aplikacji: otwórz menu (⋯ / ⋮) → Otwórz w Safari lub Chrome, a następnie dodaj ikonę do ekranu.",
     "addIconFooter": "Dodaj ikonę aplikacji na ekran"
+  },
+  "a11y": {
+    "btnLabel": "Aa",
+    "btnAria": "Rozmiar tekstu i kontrast",
+    "panelTitle": "Rozmiar tekstu i kontrast",
+    "scaleLabel": "Tekst i interfejs",
+    "highContrastLabel": "Wysoki kontrast",
+    "resetBtn": "Resetuj (100%)"
   }
 }

@@ -160,7 +160,11 @@
     "nearestStopMeta": "parada más cercana {meters} m",
     "settlementTypeLabel": "Localidad",
     "streetTypeLabel": "Calle",
-    "openGoogleMaps": "Google Maps"
+    "openGoogleMaps": "Google Maps",
+    "moreOptionsToggle": "Más opciones (hora, vía, radio a pie)",
+    "detailsToggle": "Paradas, indicaciones y tarifas",
+    "nearbyStopsToggle": "Paradas cercanas ({count}, hasta {radius})",
+    "alertsCompact": "Aviso ({count})"
   },
   "routes": {
     "title": "Líneas y horarios por parada",
@@ -464,5 +468,13 @@
     "desktopHint": "Escritorio: haz clic en el icono Instalar de la barra de direcciones o menú → Instalar aplicación.",
     "inAppHint": "Navegador integrado: pulsa menú (⋯ / ⋮) → Abrir en Safari o Chrome y luego añade el icono a la pantalla de inicio.",
     "addIconFooter": "Añadir icono de la app a la pantalla"
+  },
+  "a11y": {
+    "btnLabel": "Aa",
+    "btnAria": "Tamaño de texto y contraste",
+    "panelTitle": "Tamaño de texto y contraste",
+    "scaleLabel": "Texto e interfaz",
+    "highContrastLabel": "Alto contraste",
+    "resetBtn": "Restablecer (100 %)"
   }
 }

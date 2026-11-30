@@ -160,7 +160,11 @@
     "nearestStopMeta": "artimiausia st. {meters} m",
     "settlementTypeLabel": "Gyvenvietė",
     "streetTypeLabel": "Gatvė",
-    "openGoogleMaps": "Google Maps"
+    "openGoogleMaps": "Google Maps",
+    "moreOptionsToggle": "Daugiau paieškos parinkčių (laikas, per stotelę, spindulys)",
+    "detailsToggle": "Stotelės, nuorodos ir bilietai",
+    "nearbyStopsToggle": "Gretimos stotelės ({count}, iki {radius})",
+    "alertsCompact": "Pranešimas ({count})"
   },
   "routes": {
     "title": "Maršrutai ir stotelių tvarkaraščiai",
@@ -464,5 +468,13 @@
     "desktopHint": "Kompiuteryje: paspauskite diegimo piktogramą adreso juostoje arba naršyklės meniu → „Įdiegti programėlę“.",
     "inAppHint": "Programėlės vidinė naršyklė: paspauskite meniu (⋯ / ⋮) → „Atidaryti Safari / Chrome“, tada pridėkite piktogramą į ekraną.",
     "addIconFooter": "Pridėti programėlės piktogramą į ekraną"
+  },
+  "a11y": {
+    "btnLabel": "Aa",
+    "btnAria": "Teksto dydis ir kontrastas",
+    "panelTitle": "Teksto dydis ir ryškumas",
+    "scaleLabel": "Šriftas ir elementai",
+    "highContrastLabel": "Didelis kontrastas",
+    "resetBtn": "Atstatyti (100 %)"
   }
 }
