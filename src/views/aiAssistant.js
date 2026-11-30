@@ -38,7 +38,7 @@ export function renderAiAssistantPage({ lang, baseUrl = 'https://vrap.mpro.site'
   ];
 
   return `<div class="container">
-    <nav class="breadcrumb" aria-label="Breadcrumb">
+    <nav class="breadcrumb" aria-label="${escapeHtml(t(lang, 'nav.breadcrumbAria'))}">
       <a href="/${escapeHtml(lang)}/">${escapeHtml(t(lang, 'nav.plan'))}</a> /
       <span aria-current="page">${escapeHtml(t(lang, 'ai.title'))}</span>
     </nav>

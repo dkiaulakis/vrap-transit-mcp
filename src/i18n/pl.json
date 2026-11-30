@@ -32,7 +32,10 @@
     "homeAria": "Wróć na stronę główną",
     "menuOpen": "Otwórz menu",
     "menuClose": "Zamknij menu",
-    "contacts": "Kontakt"
+    "contacts": "Kontakt",
+    "primaryNavAria": "Nawigacja główna",
+    "mobileNavAria": "Nawigacja mobilna",
+    "breadcrumbAria": "Ścieżka nawigacji"
   },
   "alerts": {
     "title": "Komunikaty i aktualności",
@@ -187,7 +190,16 @@
     "moreOptionsToggle": "Więcej opcji wyszukiwania (czas, przez, promień)",
     "detailsToggle": "Przystanki, wskazówki i bilety",
     "nearbyStopsToggle": "Pobliskie przystanki ({count}, do {radius})",
-    "alertsCompact": "Komunikat ({count})"
+    "alertsCompact": "Komunikat ({count})",
+    "faqOverviewQ": "Jakie linie obejmuje planer Parku Autobusowego Rejonu Wileńskiego (VRAP)?",
+    "faqOverviewA": "Planer łączy wszystkie oficjalne podmiejskie i lokalne rozkłady autobusów rejonu wileńskiego (45 linii i ponad 900 przystanków) z rejestrem adresów oraz przesiadkami miejskimi JUDU w jednej wyszukiwarce.",
+    "serviceFactsHeading": "Oficjalne dane usługi i taryfa T3-410",
+    "dataUpdatedLabel": "Aktualizacja rozkładów",
+    "officialSourcesLabel": "Oficjalne źródła",
+    "routesCountLabel": "Linie",
+    "stopsCountLabel": "Przystanki",
+    "tariffSummaryLabel": "Taryfa podstawowa (T3-410)",
+    "dispatchLabel": "Dyspozytornia 24/7"
   },
   "routes": {
     "title": "Linie i rozkłady przystankowe",
@@ -330,7 +342,9 @@
     "reportingChannelsHeading": "Kanały zgłaszania naruszeń",
     "relatedPagesHeading": "Powiązane strony",
     "openExternalPortal": "Otwórz portal zamówień",
-    "downloadPdf": "Pobierz PDF"
+    "downloadPdf": "Pobierz PDF",
+    "videoTranscriptToggle": "Transkrypcja filmu",
+    "videoTranscriptBody": "Krótki film instruktażowy pokazuje, jak zaplanować podróż autobusami Parku Autobusowego Rejonu Wileńskiego (VRAP) według przystanku, miejscowości lub dokładnego adresu, sprawdzić odjazdy i komunikaty o zmianach, taryfy T3-410 oraz zgłosić zagubiony przedmiot lub zadzwonić do dyspozytorni (+370 5 237 1837)."
   },
   "lostFound": {
     "title": "Biuro rzeczy znalezionych",
@@ -503,5 +517,25 @@
     "scaleLabel": "Tekst i interfejs",
     "highContrastLabel": "Wysoki kontrast",
     "resetBtn": "Resetuj (100%)"
+  },
+  "consent": {
+    "regionAria": "Ustawienia plików cookie i analityki",
+    "title": "Pliki cookie, statystyki i mapy cieplne",
+    "summary": "Niezbędne dane zapamiętują język i rozmiar tekstu. Analityka i mapy cieplne (Matomo, PostHog z maskowaniem formularzy, GA4, Microsoft Clarity) uruchamiają się dopiero po wyrażeniu zgody.",
+    "acceptAll": "Akceptuj wszystkie",
+    "rejectAll": "Odrzuć",
+    "settings": "Ustawienia",
+    "save": "Zapisz ustawienia",
+    "close": "Zamknij bez zapisywania",
+    "reopenFooter": "Ustawienia cookie i analityki",
+    "necessaryLabel": "Ściśle niezbędne",
+    "necessaryDesc": "Przechowują wybór języka, skali tekstu, wysokiego kontrastu i zgody prywatności. Zawsze aktywne.",
+    "functionalLabel": "Preferencje funkcjonalne",
+    "functionalDesc": "Zapamiętują widok mapy i ostatnie wyszukiwania lokalnie w urządzeniu.",
+    "analyticsLabel": "Analityka i mapy cieplne",
+    "analyticsDesc": "Anonimowe statystyki odwiedzin i kliknięć (Matomo, PostHog, GA4, Clarity). Pola formularzy są maskowane i nie są nagrywane.",
+    "marketingLabel": "Pomiar zewnętrzny",
+    "marketingDesc": "Zbiorczy pomiar źródeł kampanii przez Google Tag Manager, gdy pozwala na to przeglądarka.",
+    "gpcActiveNote": "Wykryto sygnał Global Privacy Control (GPC) w przeglądarce — zewnętrzne tagi marketingowe są wyłączone."
   }
 }

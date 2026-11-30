@@ -16,6 +16,28 @@ export function renderExternalArrowSvg(className = 'ui-icon') {
   return `<svg class="${escapeHtml(className)}" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
 }
 
+export function renderSwapArrowsSvg(className = 'ui-icon') {
+  return `<svg class="${escapeHtml(className)}" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>`;
+}
+
+export function renderArrowRightSvg(className = 'ui-icon') {
+  return `<svg class="${escapeHtml(className)}" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
+}
+
+export function renderChevronSvg(dir = 'down', className = 'ui-icon') {
+  const paths = {
+    left: '15 18 9 12 15 6',
+    right: '9 18 15 12 9 6',
+    up: '18 15 12 9 6 15',
+    down: '6 9 12 15 18 9',
+  };
+  return `<svg class="${escapeHtml(className)}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="${paths[dir] || paths.down}"/></svg>`;
+}
+
+export function renderCloseSvg(className = 'ui-icon') {
+  return `<svg class="${escapeHtml(className)}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+}
+
 /**
  * Playful animated miniature winter VRAP bus road strip with interactive greeting toast.
  */

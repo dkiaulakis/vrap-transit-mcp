@@ -237,7 +237,7 @@ export function renderInfoPage({
 
     <section class="section" id="sec-passes">
       <h2>${escapeHtml(t(lang, 'info.tabs.passes'))}</h2>
-      <div class="card table-scroll">
+      <div class="card table-scroll" tabindex="0" role="region" aria-label="${escapeHtml(t(lang, 'info.tabs.passes'))}">
         <table class="data-table">
           <thead>
             <tr>
@@ -259,7 +259,7 @@ export function renderInfoPage({
 
     <section class="section" id="sec-tariffs">
       <h2>${escapeHtml(t(lang, 'info.t3410Title'))}</h2>
-      <div class="card table-scroll">
+      <div class="card table-scroll" tabindex="0" role="region" aria-label="${escapeHtml(t(lang, 'info.t3410Title'))}">
         <table class="data-table">
           <thead>
             <tr>
@@ -314,6 +314,8 @@ export function renderInfoPage({
       <div class="card video-card">
         <video class="explainer-video" controls playsinline preload="metadata" poster="/assets/winter-bus-hero.webp" aria-label="${escapeHtml(t(lang, 'info.videoHeading'))}">
           <source src="/media/vrap-explainer-lt.mp4" type="video/mp4">
+          <track kind="captions" srclang="lt" label="Lietuvių" src="/media/vrap-explainer-lt.vtt"${lang === 'lt' ? ' default' : ''}>
+          <track kind="subtitles" srclang="en" label="English" src="/media/vrap-explainer-en.vtt"${lang !== 'lt' ? ' default' : ''}>
         </video>
         <div class="video-card__foot">
           <p class="muted-note">${escapeHtml(t(lang, 'info.videoCaption'))}</p>
@@ -321,6 +323,10 @@ export function renderInfoPage({
             <span>${escapeHtml(t(lang, 'info.videoOpenNewTab'))}</span>${renderExternalArrowSvg()}
           </a>
         </div>
+        <details class="video-transcript">
+          <summary>${escapeHtml(t(lang, 'info.videoTranscriptToggle'))}</summary>
+          <p class="muted-note">${escapeHtml(t(lang, 'info.videoTranscriptBody'))}</p>
+        </details>
       </div>
     </section>
 
@@ -347,7 +353,7 @@ export function renderInfoPage({
       }
       <details class="card contradictions-collapse" open>
         <summary class="contradictions-collapse__summary">${escapeHtml(t(lang, 'info.contradictionsToggle', { count: contradictions.length }))}</summary>
-        <div class="table-scroll">
+        <div class="table-scroll" tabindex="0" role="region" aria-label="${escapeHtml(t(lang, 'info.contradictionsHeading'))}">
           <table class="data-table">
             <thead>
               <tr>
@@ -379,7 +385,7 @@ export function renderInfoSlugPage({ lang, page, monthlyPasses = [], tariffRules
   const categoryLabel = translateCategory(lang, 'info.pageCategories', page.category);
   const adaptedHtml = renderAdaptedInfoSlugBody({ lang, page, monthlyPasses, tariffRules });
   return `<div class="container">
-    <nav class="breadcrumb" aria-label="Breadcrumb">
+    <nav class="breadcrumb" aria-label="${escapeHtml(t(lang, 'nav.breadcrumbAria'))}">
       <a href="/${escapeHtml(lang)}/info">${escapeHtml(t(lang, 'nav.info'))}</a> /
       <span aria-current="page">${escapeHtml(titleClean)}</span>
     </nav>
@@ -390,6 +396,6 @@ export function renderInfoSlugPage({ lang, page, monthlyPasses = [], tariffRules
       </div>
     </header>
     ${adaptedHtml}
-    ${page.source_url ? `<p class="muted-note"><a href="${escapeHtml(page.source_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(page.source_url)} ↗</a></p>` : ''}
+    ${page.source_url ? `<p class="muted-note"><a href="${escapeHtml(page.source_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(page.source_url)} ${renderExternalArrowSvg()}</a></p>` : ''}
   </div>`;
 }

@@ -1,7 +1,14 @@
 import { t } from '../i18n/index.js';
 import { normalizeWalkRadiusM } from '../services/plannerEngine.js';
 import { contrastTextForHex, escapeHtml, formatEur, pickCorridorTitle, renderExpandMapButton } from './helpers.js';
-import { renderExternalArrowSvg, renderSnowflakeSvg, renderSparkleSvg, renderWinterBusTrack } from './illustrations.js';
+import {
+  renderArrowRightSvg,
+  renderExternalArrowSvg,
+  renderSnowflakeSvg,
+  renderSparkleSvg,
+  renderSwapArrowsSvg,
+  renderWinterBusTrack,
+} from './illustrations.js';
 
 export const JUDU_SCHEMA_URL =
   'https://judu.lt/viesojo-transporto-keleiviams/marsrutu-tvarkarasciai/viesojo-transporto-schema/';
@@ -22,8 +29,8 @@ export function buildPlannerFaq(lang, tariffRule = null) {
 
   return [
     {
-      q: t(lang, 'planner.headline'),
-      a: `${t(lang, 'planner.subtitle')} ${t(lang, 'planner.addressHint')}`,
+      q: t(lang, 'planner.faqOverviewQ'),
+      a: t(lang, 'planner.faqOverviewA'),
     },
     {
       q: `${t(lang, 'planner.estimatedFare')} — ${t(lang, 'info.t3410Title')}`,
@@ -261,6 +268,7 @@ export function renderPlannerPage({
   resolvedTo = null,
   corridors = [],
   tariffRule = null,
+  serviceMeta = {},
 }) {
   const fromVal = resolvedFrom?.label || planResult?.from?.label || query.from || '';
   const toVal = resolvedTo?.label || planResult?.to?.label || query.to || '';
@@ -431,11 +439,11 @@ export function renderPlannerPage({
           <p class="hero-planner__sub">${escapeHtml(t(lang, 'planner.subtitle'))}</p>
         </div>
         <div class="hero-art-card">
-          <img src="/assets/winter-bus-hero.webp" alt="${escapeHtml(t(lang, 'planner.heroArtAlt'))}" width="960" height="536" loading="eager">
+          <img src="/assets/winter-bus-hero.webp" alt="${escapeHtml(t(lang, 'planner.heroArtAlt'))}" width="960" height="536" loading="eager" fetchpriority="high">
         </div>
       </div>
 
-      <form class="card planner-form" id="planner-form" action="/${escapeHtml(lang)}/" method="get">
+      <form class="card planner-form" id="planner-form" action="/${escapeHtml(lang)}/" method="get" data-mpro-track-action="planner_search" data-mpro-track-category="planner">
         <div class="planner-endpoints">
           <div class="field-group field-group--grow">
             <label class="field-label" for="from-input">${escapeHtml(t(lang, 'planner.fromLabel'))}</label>
@@ -446,7 +454,7 @@ export function renderPlannerPage({
             </div>
           </div>
 
-          <button type="button" id="swap-stops-btn" class="btn btn--secondary btn--swap" aria-label="${escapeHtml(t(lang, 'planner.swapStops'))}" title="${escapeHtml(t(lang, 'planner.swapStops'))}">⇅</button>
+          <button type="button" id="swap-stops-btn" class="btn btn--secondary btn--swap" aria-label="${escapeHtml(t(lang, 'planner.swapStops'))}" title="${escapeHtml(t(lang, 'planner.swapStops'))}" data-mpro-track-action="planner_swap" data-mpro-track-category="planner">${renderSwapArrowsSvg()}</button>
 
           <div class="field-group field-group--grow">
             <label class="field-label" for="to-input">${escapeHtml(t(lang, 'planner.toLabel'))}</label>
@@ -508,7 +516,7 @@ export function renderPlannerPage({
         <div class="planner-actions">
           <button type="submit" class="btn btn--primary btn--lg">${escapeHtml(t(lang, 'planner.searchBtn'))}</button>
           <a href="/${escapeHtml(lang)}/" id="clear-plan-btn" class="btn btn--ghost">${escapeHtml(t(lang, 'planner.clearBtn'))}</a>
-          <button type="button" id="toggle-map-btn" class="btn btn--secondary" aria-expanded="false" aria-controls="planner-map-shell">
+          <button type="button" id="toggle-map-btn" class="btn btn--secondary" aria-expanded="false" aria-controls="planner-map-shell" data-mpro-track-action="map_toggle" data-mpro-track-category="planner">
             ${escapeHtml(t(lang, 'planner.mapToggleShow'))}
           </button>
         </div>
@@ -517,7 +525,7 @@ export function renderPlannerPage({
           <span class="quick-routes__label">${escapeHtml(t(lang, 'planner.popularTripsLabel'))}:</span>
           ${QUICK_ROUTES.map(
             (q) =>
-              `<button type="button" class="quick-route-chip js-quick-route" data-quick-from="${escapeHtml(q.from)}" data-quick-from-id="${escapeHtml(q.fromId)}" data-quick-to="${escapeHtml(q.to)}">${escapeHtml(q.label)}</button>`,
+              `<button type="button" class="quick-route-chip js-quick-route" data-quick-from="${escapeHtml(q.from)}" data-quick-from-id="${escapeHtml(q.fromId)}" data-quick-to="${escapeHtml(q.to)}" data-mpro-track-action="quick_route_click" data-mpro-track-category="planner" data-mpro-track-name="${escapeHtml(q.label)}">${escapeHtml(q.label)}</button>`,
           ).join('')}
         </div>
 
@@ -572,7 +580,7 @@ export function renderPlannerPage({
     <section class="section">
       <div class="section-head">
         <h2>${escapeHtml(t(lang, 'routes.corridorsHeading'))}</h2>
-        <a href="/${escapeHtml(lang)}/routes" class="text-link">${escapeHtml(t(lang, 'routes.allRoutesHeading'))} →</a>
+        <a href="/${escapeHtml(lang)}/routes" class="text-link">${escapeHtml(t(lang, 'routes.allRoutesHeading'))} ${renderArrowRightSvg()}</a>
       </div>
       <div class="corridor-grid">
         ${corridors
@@ -622,5 +630,45 @@ export function renderPlannerPage({
           .join('')}
       </div>
     </section>
+
+    ${(() => {
+      const rateStr = tariffRule ? Number(tariffRule.rate_per_km_eur).toFixed(2) : '0.09';
+      const minStr = tariffRule ? Number(tariffRule.min_suburban_eur).toFixed(2) : '1.00';
+      const cityStr = tariffRule ? Number(tariffRule.city_flat_eur).toFixed(2) : '1.00';
+      const updatedIso = serviceMeta.lastSyncIso || now.dateStr;
+      const updatedDate = String(updatedIso).slice(0, 10);
+      return `<section class="section site-facts" aria-labelledby="service-facts-heading">
+        <div class="card site-facts__card">
+          <div class="section-head">
+            <h2 id="service-facts-heading">${escapeHtml(t(lang, 'planner.serviceFactsHeading'))}</h2>
+            <span class="muted-note tabular-nums">${escapeHtml(t(lang, 'planner.dataUpdatedLabel'))}: <time datetime="${escapeHtml(updatedIso)}">${escapeHtml(updatedDate)}</time></span>
+          </div>
+          <div class="site-facts__grid">
+            <div class="site-facts__item">
+              <span class="site-facts__label">${escapeHtml(t(lang, 'planner.routesCountLabel'))}</span>
+              <strong class="site-facts__value tabular-nums">${escapeHtml(serviceMeta.routeCount ?? '45')}</strong>
+            </div>
+            <div class="site-facts__item">
+              <span class="site-facts__label">${escapeHtml(t(lang, 'planner.stopsCountLabel'))}</span>
+              <strong class="site-facts__value tabular-nums">${escapeHtml(serviceMeta.stopCount ?? '900+')}</strong>
+            </div>
+            <div class="site-facts__item">
+              <span class="site-facts__label">${escapeHtml(t(lang, 'planner.tariffSummaryLabel'))}</span>
+              <strong class="site-facts__value tabular-nums">${escapeHtml(`${rateStr} €/km · ${minStr} € / ${cityStr} €`)}</strong>
+            </div>
+            <div class="site-facts__item">
+              <span class="site-facts__label">${escapeHtml(t(lang, 'planner.dispatchLabel'))}</span>
+              <strong class="site-facts__value tabular-nums"><a href="tel:+37052371837" data-mpro-track-action="call_dispatch" data-mpro-track-category="contact">+370 5 237 1837</a></strong>
+            </div>
+          </div>
+          <p class="muted-note site-facts__sources">
+            <strong>${escapeHtml(t(lang, 'planner.officialSourcesLabel'))}:</strong>
+            <a href="https://www.vrap.lt" target="_blank" rel="noopener noreferrer">vrap.lt ${renderExternalArrowSvg()}</a> ·
+            <a href="https://www.vrsa.lt" target="_blank" rel="noopener noreferrer">vrsa.lt ${renderExternalArrowSvg()}</a> ·
+            <a href="https://data.gov.lt" target="_blank" rel="noopener noreferrer">data.gov.lt ${renderExternalArrowSvg()}</a>
+          </p>
+        </div>
+      </section>`;
+    })()}
   </div>`;
 }

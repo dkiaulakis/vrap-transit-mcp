@@ -290,7 +290,7 @@ function renderMonthlyPassesSlug(lang, monthlyPasses = []) {
 
   return `<section class="section">
     <h2>${escapeHtml(t(lang, 'info.tabs.passes'))}</h2>
-    <div class="card table-scroll">
+    <div class="card table-scroll" tabindex="0" role="region" aria-label="${escapeHtml(t(lang, 'info.tabs.passes'))}">
       <table class="data-table">
         <thead>
           <tr>

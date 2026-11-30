@@ -32,7 +32,10 @@
     "homeAria": "Volver al inicio",
     "menuOpen": "Abrir menú",
     "menuClose": "Cerrar menú",
-    "contacts": "Contacto"
+    "contacts": "Contacto",
+    "primaryNavAria": "Navegación principal",
+    "mobileNavAria": "Navegación móvil",
+    "breadcrumbAria": "Ruta de navegación"
   },
   "alerts": {
     "title": "Avisos de servicio y noticias",
@@ -187,7 +190,16 @@
     "moreOptionsToggle": "Más opciones (hora, vía, radio a pie)",
     "detailsToggle": "Paradas, indicaciones y tarifas",
     "nearbyStopsToggle": "Paradas cercanas ({count}, hasta {radius})",
-    "alertsCompact": "Aviso ({count})"
+    "alertsCompact": "Aviso ({count})",
+    "faqOverviewQ": "¿Qué rutas cubre el planificador del Parque de Autobuses del Distrito de Vilna?",
+    "faqOverviewA": "El planificador combina los horarios oficiales suburbanos y locales del distrito de Vilna (45 líneas y más de 900 paradas), el registro oficial de direcciones y los transbordos urbanos con JUDU en una búsqueda unificada.",
+    "serviceFactsHeading": "Datos oficiales del servicio y tarifas T3-410",
+    "dataUpdatedLabel": "Horarios actualizados",
+    "officialSourcesLabel": "Fuentes oficiales",
+    "routesCountLabel": "Líneas",
+    "stopsCountLabel": "Paradas",
+    "tariffSummaryLabel": "Tarifa base (T3-410)",
+    "dispatchLabel": "Despacho 24/7"
   },
   "routes": {
     "title": "Líneas y horarios por parada",
@@ -330,7 +342,9 @@
     "reportingChannelsHeading": "Canales de denuncia",
     "relatedPagesHeading": "Páginas relacionadas",
     "openExternalPortal": "Abrir portal de licitaciones",
-    "downloadPdf": "Descargar PDF"
+    "downloadPdf": "Descargar PDF",
+    "videoTranscriptToggle": "Transcripción del vídeo",
+    "videoTranscriptBody": "Este vídeo explica cómo planificar viajes en el distrito de Vilna (VRAP) por parada, localidad o dirección exacta, consultar salidas y avisos de tráfico, ver tarifas T3-410 y reportar objetos perdidos o llamar al centro 24/7 (+370 5 237 1837)."
   },
   "lostFound": {
     "title": "Objetos perdidos",
@@ -503,5 +517,25 @@
     "scaleLabel": "Texto e interfaz",
     "highContrastLabel": "Alto contraste",
     "resetBtn": "Restablecer (100 %)"
+  },
+  "consent": {
+    "regionAria": "Preferencias de cookies y analítica",
+    "title": "Cookies, estadísticas y mapas de calor",
+    "summary": "Las preferencias esenciales guardan el idioma y el tamaño del texto. La analítica y los mapas de calor (Matomo, PostHog con campos enmascarados, GA4, Microsoft Clarity) solo se activan tras su consentimiento.",
+    "acceptAll": "Aceptar todo",
+    "rejectAll": "Rechazar todo",
+    "settings": "Configurar",
+    "save": "Guardar preferencias",
+    "close": "Cerrar sin guardar",
+    "reopenFooter": "Configuración de cookies",
+    "necessaryLabel": "Estrictamente necesarias",
+    "necessaryDesc": "Guardan el idioma, la escala del texto, el alto contraste y su elección de privacidad. Siempre activas.",
+    "functionalLabel": "Preferencias funcionales",
+    "functionalDesc": "Recuerdan el mapa y las últimas paradas buscadas en su dispositivo.",
+    "analyticsLabel": "Analítica y mapas de calor",
+    "analyticsDesc": "Estadísticas anónimas y mapas de clics (Matomo, PostHog, GA4, Clarity) para mejorar la web. Los formularios quedan enmascarados.",
+    "marketingLabel": "Medición externa",
+    "marketingDesc": "Medición agregada de campañas mediante Google Tag Manager si su navegador lo permite.",
+    "gpcActiveNote": "Señal Global Privacy Control (GPC) detectada: la medición de marketing externa está desactivada automáticamente."
   }
 }

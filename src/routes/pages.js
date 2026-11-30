@@ -25,6 +25,7 @@ import { renderAiAssistantPage } from '../views/aiAssistant.js';
 import { buildPublicAiSkillMarkdown } from '../services/aiSkillBuilder.js';
 import { escapeHtml, pickCorridorTitle, pickTranslatedRecord } from '../views/helpers.js';
 import { enrichAnnouncementsList } from '../services/announcementEnricher.js';
+import { getPublicTrackingConfig } from '../services/trackingConfig.js';
 import { getRouteDetailData, getStopDetailData, parseViaInput } from './api.js';
 
 const MCP_TOOLS = [
@@ -100,7 +101,25 @@ function getTopAlerts(db, lang, limit = 10) {
   });
 }
 
-function renderNotFoundPage(lang, baseUrl, emergencyStatus) {
+function toYmdDate(raw, fallback = '2026-11-30') {
+  const m = String(raw || '').match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : fallback;
+}
+
+function getLatestSyncIso(db) {
+  try {
+    const syncRow = db.prepare('SELECT MAX(started_at) AS d FROM sync_runs').get();
+    const annRow = db.prepare('SELECT MAX(updated_at) AS d FROM announcements').get();
+    const pageRow = db.prepare('SELECT MAX(updated_at) AS d FROM site_pages').get();
+    const dates = [syncRow?.d, annRow?.d, pageRow?.d].filter(Boolean).map(String).sort();
+    if (dates.length > 0) return dates[dates.length - 1];
+  } catch {
+    // ignore fallback
+  }
+  return '2026-11-30T00:00:00Z';
+}
+
+function renderNotFoundPage(lang, baseUrl, emergencyStatus, req = null, trackingConfig = null) {
   const safeLang = isSupportedLang(lang) ? lang : DEFAULT_LANG;
   return renderLayout({
     lang: safeLang,
@@ -110,17 +129,27 @@ function renderNotFoundPage(lang, baseUrl, emergencyStatus) {
     activeNav: '',
     baseUrl,
     emergencyStatus,
+    gpc: req?.headers?.['sec-gpc'] === '1',
+    trackingConfig,
     bodyHtml: `<div class="container"><div class="card empty-state"><h1>404</h1><p>${escapeHtml(t(safeLang, 'common.errorGeneric'))}</p><a class="btn btn--primary" href="/${escapeHtml(safeLang)}/">${escapeHtml(t(safeLang, 'nav.homeAria'))}</a></div></div>`,
   });
 }
 
 /**
  * Create the AI & Search Engine Discovery router:
- * /robots.txt, /sitemap.xml, /llms.txt, /llms-full.txt, /.well-known/mcp.json
+ * /<indexNowKey>.txt, /robots.txt, /sitemap.xml, /llms.txt, /llms-full.txt, /.well-known/mcp.json
  */
 export function createDiscoveryRouter(db, opts = {}) {
   const router = express.Router();
   const baseUrl = getBaseUrl(opts);
+  const trackingConfig = opts.trackingConfig || getPublicTrackingConfig(opts.env || process.env);
+
+  if (trackingConfig.indexNowKey) {
+    const key = trackingConfig.indexNowKey;
+    router.get(`/${key}.txt`, (_req, res) => {
+      return res.status(200).type('text/plain; charset=utf-8').send(key);
+    });
+  }
 
   router.get('/robots.txt', (_req, res) => {
     const body = [
@@ -180,9 +209,19 @@ export function createDiscoveryRouter(db, opts = {}) {
       .all();
     const allowedInfoSlugs = new Set(PUBLIC_INFO_SLUGS);
     const pages = db
-      .prepare('SELECT slug FROM site_pages ORDER BY slug ASC LIMIT 100')
+      .prepare('SELECT slug, updated_at FROM site_pages ORDER BY slug ASC LIMIT 100')
       .all()
       .filter((p) => allowedInfoSlugs.has(p.slug));
+    const annUpdated = db.prepare('SELECT MAX(updated_at) AS d FROM announcements').get()?.d;
+    const defaultLastmod = toYmdDate(getLatestSyncIso(db), '2026-11-30');
+    const annLastmod = toYmdDate(annUpdated, defaultLastmod);
+    const suffixLastmod = new Map();
+    for (const s of coreSuffixes) {
+      suffixLastmod.set(s, s === '/alerts' ? annLastmod : defaultLastmod);
+    }
+    for (const p of pages) {
+      suffixLastmod.set(`/info/${encodeURIComponent(p.slug)}`, toYmdDate(p.updated_at, defaultLastmod));
+    }
 
     const suffixes = [
       ...coreSuffixes,
@@ -199,12 +238,13 @@ export function createDiscoveryRouter(db, opts = {}) {
             `    <xhtml:link rel="alternate" hreflang="${escapeXml(alt.hreflang)}" href="${escapeXml(alt.href)}"/>`,
         )
         .join('\n');
+      const lastmod = suffixLastmod.get(suffix) || defaultLastmod;
 
       for (const lang of SUPPORTED_LANGS) {
         const loc = `${baseUrl}/${lang}${suffix === '/' ? '/' : suffix}`;
         const priority = suffix === '/' ? '1.0' : coreSuffixes.includes(suffix) ? '0.8' : '0.6';
         urlEntries.push(
-          `  <url>\n    <loc>${escapeXml(loc)}</loc>\n${xhtmlLinks}\n    <priority>${priority}</priority>\n  </url>`,
+          `  <url>\n    <loc>${escapeXml(loc)}</loc>\n    <lastmod>${escapeXml(lastmod)}</lastmod>\n${xhtmlLinks}\n    <priority>${priority}</priority>\n  </url>`,
         );
       }
     }
@@ -406,13 +446,22 @@ ${contradictionLines}
 export function createPagesRouter(db, opts = {}) {
   const router = express.Router();
   const baseUrl = getBaseUrl(opts);
+  const trackingConfig = opts.trackingConfig || getPublicTrackingConfig(opts.env || process.env);
   const lostFoundLimiter = opts.lostFoundLimiter || createRateLimiter(opts.lostFoundRateLimit || { windowMs: 600_000, max: 15 });
   const contactLimiter = opts.contactLimiter || createContactBurstLimiter(opts.contactRateLimit || { windowMs: 3_600_000, max: 3 });
+  const renderPage = (req, layoutOpts) =>
+    renderLayout({
+      baseUrl,
+      trackingConfig,
+      gpc: req?.headers?.['sec-gpc'] === '1',
+      dateModified: toYmdDate(getLatestSyncIso(db)),
+      ...layoutOpts,
+    });
 
   router.use(express.urlencoded({ extended: false }));
 
   router.get('/', (_req, res) => {
-    return res.redirect(302, `/${DEFAULT_LANG}/`);
+    return res.redirect(301, `/${DEFAULT_LANG}/`);
   });
 
   // Legacy vrap.lt URL redirects (preserve optional trailing slash)
@@ -446,7 +495,7 @@ export function createPagesRouter(db, opts = {}) {
     const rawLang = String(req.params.lang || '').trim().toLowerCase();
     if (!isSupportedLang(rawLang)) {
       const emergencyStatus = getEmergencyStatus(db);
-      return res.status(404).type('html').send(renderNotFoundPage(DEFAULT_LANG, baseUrl, emergencyStatus));
+      return res.status(404).type('html').send(renderNotFoundPage(DEFAULT_LANG, baseUrl, emergencyStatus, req, trackingConfig));
     }
     req.lang = rawLang;
     return next();
@@ -523,6 +572,10 @@ export function createPagesRouter(db, opts = {}) {
         }
       }
 
+      const routeCount = db.prepare("SELECT COUNT(*) AS c FROM routes WHERE COALESCE(agency_id, '53') != 'judu_vilnius'").get().c;
+      const stopCount = db.prepare('SELECT COUNT(*) AS c FROM stops').get().c;
+      const lastSyncIso = getLatestSyncIso(db);
+
       const bodyHtml = renderPlannerPage({
         lang,
         query: { from: fromRaw, to: toRaw, fromId, toId, via, mode, date, timeHm, walkRadiusM },
@@ -532,9 +585,10 @@ export function createPagesRouter(db, opts = {}) {
         resolvedTo,
         corridors,
         tariffRule,
+        serviceMeta: { routeCount, stopCount, lastSyncIso },
       });
 
-      const html = renderLayout({
+      const html = renderPage(req, {
         lang,
         title: t(lang, 'meta.titleHome'),
         description: t(lang, 'meta.descriptionHome'),
@@ -544,6 +598,7 @@ export function createPagesRouter(db, opts = {}) {
         emergencyStatus,
         topAlerts,
         breadcrumbs: [{ name: t(lang, 'nav.plan'), url: `/${lang}/` }],
+        preloadImages: [{ href: '/assets/winter-bus-hero.webp', type: 'image/webp' }],
         extraSchemas: [buildPlannerFaqSchema(lang, tariffRule)],
         bodyHtml,
         pageData: {
@@ -646,7 +701,12 @@ export function createPagesRouter(db, opts = {}) {
     }
   }
 
-  router.get('/:lang', requireValidLang, renderPlannerHandler);
+  router.get('/:lang', requireValidLang, (req, res, next) => {
+    if (req.path.endsWith('/')) return next();
+    const qIdx = req.originalUrl.indexOf('?');
+    const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : '';
+    return res.redirect(301, `/${req.lang}/${qs}`);
+  });
   router.get('/:lang/', requireValidLang, renderPlannerHandler);
 
   router.get('/:lang/ai', requireValidLang, (req, res) => {
@@ -658,7 +718,7 @@ export function createPagesRouter(db, opts = {}) {
     const skillMarkdown = buildPublicAiSkillMarkdown({ baseUrl, routeCount, stopCount });
 
     const bodyHtml = renderAiAssistantPage({ lang, baseUrl, skillMarkdown });
-    const html = renderLayout({
+    const html = renderPage(req, {
       lang,
       title: t(lang, 'meta.titleAi'),
       description: t(lang, 'meta.descriptionAi'),
@@ -707,7 +767,7 @@ export function createPagesRouter(db, opts = {}) {
       .all(activeCorridor, activeCorridor, q, `%${normQ}%`, `%${q}%`);
 
     const bodyHtml = renderRoutesListPage({ lang, corridors, routes, activeCorridor, q });
-    const html = renderLayout({
+    const html = renderPage(req, {
       lang,
       title: t(lang, 'meta.titleRoutes'),
       description: t(lang, 'meta.descriptionRoutes'),
@@ -734,7 +794,7 @@ export function createPagesRouter(db, opts = {}) {
     if (!detail) {
       const bodyHtml = renderRouteDetailPage({ lang, route: null });
       return res.status(404).type('html').send(
-        renderLayout({
+        renderPage(req, {
           lang,
           title: t(lang, 'routes.routeNotFound'),
           description: t(lang, 'meta.descriptionRoutes'),
@@ -775,7 +835,7 @@ export function createPagesRouter(db, opts = {}) {
       changeComparison: detail.changeComparison,
     });
 
-    const html = renderLayout({
+    const html = renderPage(req, {
       lang,
       title: t(lang, 'meta.titleRouteDetail', { route: routeLabel }),
       description: `${routeLabel} — ${t(lang, 'meta.descriptionRoutes')}`,
@@ -829,7 +889,7 @@ export function createPagesRouter(db, opts = {}) {
     if (!detail) {
       const bodyHtml = renderStopDetailPage({ lang, stop: null, baseUrl });
       return res.status(404).type('html').send(
-        renderLayout({
+        renderPage(req, {
           lang,
           title: t(lang, 'routes.stopNotFound'),
           description: t(lang, 'meta.descriptionRoutes'),
@@ -858,7 +918,7 @@ export function createPagesRouter(db, opts = {}) {
       baseUrl,
     });
 
-    const html = renderLayout({
+    const html = renderPage(req, {
       lang,
       title: t(lang, 'meta.titleStop', { stop: detail.stop.stop_name }),
       description: `${detail.stop.stop_name} — ${t(lang, 'meta.descriptionRoutes')}`,
@@ -956,7 +1016,7 @@ export function createPagesRouter(db, opts = {}) {
       filters: { active: activeParam, severity: safeSeverity || 'all', q },
     });
 
-    const html = renderLayout({
+    const html = renderPage(req, {
       lang,
       title: t(lang, 'meta.titleAlerts'),
       description: t(lang, 'meta.descriptionAlerts'),
@@ -1015,7 +1075,7 @@ export function createPagesRouter(db, opts = {}) {
       auditMeta,
     });
 
-    const html = renderLayout({
+    const html = renderPage(req, {
       lang,
       title: t(lang, 'meta.titleInfo'),
       description: t(lang, 'meta.descriptionInfo'),
@@ -1028,7 +1088,18 @@ export function createPagesRouter(db, opts = {}) {
         { name: t(lang, 'nav.plan'), url: `/${lang}/` },
         { name: t(lang, 'nav.info'), url: `/${lang}/info` },
       ],
-      extraSchemas: [buildPlannerFaqSchema(lang, tariffRules[0] || null)],
+      extraSchemas: [
+        buildPlannerFaqSchema(lang, tariffRules[0] || null),
+        {
+          '@type': 'VideoObject',
+          name: t(lang, 'info.videoHeading'),
+          description: t(lang, 'info.videoTranscriptBody'),
+          thumbnailUrl: `${baseUrl}/assets/winter-bus-hero.webp`,
+          uploadDate: '2026-11-24T00:00:00+02:00',
+          duration: 'PT36S',
+          contentUrl: `${baseUrl}/media/vrap-explainer-lt.mp4`,
+        },
+      ],
       bodyHtml,
     });
     return res.status(200).type('html').send(html);
@@ -1041,7 +1112,7 @@ export function createPagesRouter(db, opts = {}) {
     const availability = getContactAvailability();
     const bodyHtml = renderContactsPage({ lang, availability });
 
-    const html = renderLayout({
+    const html = renderPage(req, {
       lang,
       title: t(lang, 'meta.titleContacts'),
       description: t(lang, 'meta.descriptionContacts'),
@@ -1090,14 +1161,14 @@ export function createPagesRouter(db, opts = {}) {
     const page = db.prepare('SELECT * FROM site_pages WHERE slug = ?').get(slug);
 
     if (!page) {
-      return res.status(404).type('html').send(renderNotFoundPage(lang, baseUrl, emergencyStatus));
+      return res.status(404).type('html').send(renderNotFoundPage(lang, baseUrl, emergencyStatus, req, trackingConfig));
     }
 
     const monthlyPasses = db.prepare('SELECT * FROM monthly_passes ORDER BY id ASC').all();
     const tariffRules = db.prepare('SELECT * FROM tariff_rules ORDER BY effective_from DESC').all();
     const tr = pickTranslatedRecord(page, lang);
     const bodyHtml = renderInfoSlugPage({ lang, page, monthlyPasses, tariffRules });
-    const html = renderLayout({
+    const html = renderPage(req, {
       lang,
       title: `${tr.title || page.slug} — ${t(lang, 'meta.siteName')}`,
       description: tr.summary || t(lang, 'meta.descriptionInfo'),
@@ -1141,7 +1212,7 @@ export function createPagesRouter(db, opts = {}) {
       isReadonly: emergencyStatus.mode === 'readonly',
     });
 
-    const html = renderLayout({
+    const html = renderPage(req, {
       lang,
       title: t(lang, 'meta.titleLostFound'),
       description: t(lang, 'meta.descriptionLostFound'),
@@ -1233,7 +1304,7 @@ export function createPagesRouter(db, opts = {}) {
       isReadonly: emergencyStatus.mode === 'readonly',
     });
 
-    const html = renderLayout({
+    const html = renderPage(req, {
       lang,
       title: t(lang, 'meta.titleLostFound'),
       description: t(lang, 'meta.descriptionLostFound'),
@@ -1264,7 +1335,7 @@ export function createPagesRouter(db, opts = {}) {
 
   router.use('/:lang/*', requireValidLang, (req, res) => {
     const emergencyStatus = getEmergencyStatus(db);
-    return res.status(404).type('html').send(renderNotFoundPage(req.lang, baseUrl, emergencyStatus));
+    return res.status(404).type('html').send(renderNotFoundPage(req.lang, baseUrl, emergencyStatus, req, trackingConfig));
   });
 
   return router;

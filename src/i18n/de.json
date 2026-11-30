@@ -32,7 +32,10 @@
     "homeAria": "Zur Startseite zurückkehren",
     "menuOpen": "Menü öffnen",
     "menuClose": "Menü schließen",
-    "contacts": "Kontakt"
+    "contacts": "Kontakt",
+    "primaryNavAria": "Hauptnavigation",
+    "mobileNavAria": "Mobile Navigation",
+    "breadcrumbAria": "Brotkrumen-Navigation"
   },
   "alerts": {
     "title": "Verkehrsmeldungen & Neuigkeiten",
@@ -187,7 +190,16 @@
     "moreOptionsToggle": "Weitere Suchoptionen (Zeit, Über, Gehradius)",
     "detailsToggle": "Haltestellen, Hinweise & Preise",
     "nearbyStopsToggle": "Nahe Haltestellen ({count}, bis {radius})",
-    "alertsCompact": "Hinweis ({count})"
+    "alertsCompact": "Hinweis ({count})",
+    "faqOverviewQ": "Welche Linien deckt der Fahrtenplaner des Busparks Bezirk Vilnius (VRAP) ab?",
+    "faqOverviewA": "Der Planer vereint alle offiziellen Vorort- und Regionalbuslinien des Bezirks Vilnius (45 Linien und über 900 Haltestellen) mit dem Adressregister und Stadtumstiegen bei JUDU in einer einzigen Suche.",
+    "serviceFactsHeading": "Offizielle Servicedaten und T3-410-Tarife",
+    "dataUpdatedLabel": "Fahrplandaten aktualisiert",
+    "officialSourcesLabel": "Offizielle Quellen",
+    "routesCountLabel": "Linien",
+    "stopsCountLabel": "Haltestellen",
+    "tariffSummaryLabel": "Basistarif (T3-410)",
+    "dispatchLabel": "24/7-Leitstelle"
   },
   "routes": {
     "title": "Linien & Haltestellenfahrpläne",
@@ -330,7 +342,9 @@
     "reportingChannelsHeading": "Meldekanäle für Compliance",
     "relatedPagesHeading": "Verwandte Seiten",
     "openExternalPortal": "Vergabeportal öffnen",
-    "downloadPdf": "PDF herunterladen"
+    "downloadPdf": "PDF herunterladen",
+    "videoTranscriptToggle": "Videotranskript anzeigen",
+    "videoTranscriptBody": "Dieses kurze Video erklärt die Reiseplanung im Bezirk Vilnius (VRAP) nach Haltestelle, Ort oder genauer Adresse, Live-Abfahrten, aktuelle Verkehrsmeldungen, Tarife nach T3-410 sowie das Online-Fundbüro und den 24/7-Dispositionsdienst (+370 5 237 1837)."
   },
   "lostFound": {
     "title": "Fundbüro",
@@ -503,5 +517,25 @@
     "scaleLabel": "Schrift & Elemente",
     "highContrastLabel": "Hoher Kontrast",
     "resetBtn": "Zurücksetzen (100 %)"
+  },
+  "consent": {
+    "regionAria": "Cookie- und Analyse-Einstellungen",
+    "title": "Cookies, Statistik und Nutzungs-Heatmaps",
+    "summary": "Technisch notwendige Einträge speichern Sprache und Schriftgröße. Analyse-Dienste und Heatmaps (Matomo, PostHog mit maskierten Eingabefeldern, GA4, Microsoft Clarity) laden erst nach Ihrer Zustimmung.",
+    "acceptAll": "Alle akzeptieren",
+    "rejectAll": "Alle ablehnen",
+    "settings": "Einstellungen",
+    "save": "Auswahl speichern",
+    "close": "Schließen ohne Speichern",
+    "reopenFooter": "Cookie- & Analyse-Einstellungen",
+    "necessaryLabel": "Technisch notwendig",
+    "necessaryDesc": "Speichert Sprache, Textgröße, hohen Kontrast und Ihre Datenschutzwahl. Immer aktiv.",
+    "functionalLabel": "Funktionale Einstellungen",
+    "functionalDesc": "Merkt sich Kartenansicht und letzte Haltestellen lokal auf Ihrem Gerät.",
+    "analyticsLabel": "Analyse & Heatmaps",
+    "analyticsDesc": "Anonymisierte Nutzungsstatistiken und Klick-Heatmaps (Matomo, PostHog, GA4, Clarity). Formularfelder sind stets maskiert.",
+    "marketingLabel": "Externe Kampagnenmessung",
+    "marketingDesc": "Aggregierte Herkunftsmessung über Google Tag Manager, sofern Ihr Browser dies zulässt.",
+    "gpcActiveNote": "Global Privacy Control (GPC) wurde erkannt — externes Marketing-Tracking ist automatisch deaktiviert."
   }
 }

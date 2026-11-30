@@ -32,7 +32,10 @@
     "homeAria": "Return to home page",
     "menuOpen": "Open menu",
     "menuClose": "Close menu",
-    "contacts": "Contacts"
+    "contacts": "Contacts",
+    "primaryNavAria": "Primary navigation",
+    "mobileNavAria": "Mobile primary navigation",
+    "breadcrumbAria": "Breadcrumb navigation"
   },
   "alerts": {
     "title": "Service Alerts & News",
@@ -187,7 +190,16 @@
     "moreOptionsToggle": "More search options (time, via, walk radius)",
     "detailsToggle": "Stops, guidance & fares",
     "nearbyStopsToggle": "Nearby stops ({count}, within {radius})",
-    "alertsCompact": "Notice ({count})"
+    "alertsCompact": "Notice ({count})",
+    "faqOverviewQ": "Which routes and areas does the Vilnius District Bus Park planner cover?",
+    "faqOverviewA": "The planner combines all official Vilnius District suburban and local bus timetables (45 routes and over 900 stops) with Address Register coordinates, villages, workplaces, and Vilnius city JUDU transfers in one unified search.",
+    "serviceFactsHeading": "Official service facts & T3-410 fare summary",
+    "dataUpdatedLabel": "Timetable data updated",
+    "officialSourcesLabel": "Official data sources",
+    "routesCountLabel": "Active routes",
+    "stopsCountLabel": "Bus stops",
+    "tariffSummaryLabel": "Base fare (T3-410)",
+    "dispatchLabel": "24/7 dispatch"
   },
   "routes": {
     "title": "Routes & Stop Timetables",
@@ -330,7 +342,9 @@
     "reportingChannelsHeading": "Integrity Reporting Channels",
     "relatedPagesHeading": "Related Pages",
     "openExternalPortal": "Open procurement portal",
-    "downloadPdf": "Download PDF"
+    "downloadPdf": "Download PDF",
+    "videoTranscriptToggle": "Video transcript (EN)",
+    "videoTranscriptBody": "This short explainer walks through planning a bus trip across Vilnius District by stop, settlement, or exact street address, checking live stop departures and active service alerts, reviewing T3-410 fares and monthly passes, and contacting 24/7 dispatch (+370 5 237 1837) or reporting lost items online."
   },
   "lostFound": {
     "title": "Lost & Found",
@@ -503,5 +517,25 @@
     "scaleLabel": "Text & UI size",
     "highContrastLabel": "High contrast",
     "resetBtn": "Reset (100%)"
+  },
+  "consent": {
+    "regionAria": "Cookies and analytics preferences",
+    "title": "Cookies, analytics & usability heatmaps",
+    "summary": "Strictly necessary storage keeps your language and accessibility settings. Analytics and usability heatmaps (Matomo, PostHog with masked inputs, GA4, Microsoft Clarity) start only after your explicit consent.",
+    "acceptAll": "Accept all",
+    "rejectAll": "Reject all",
+    "settings": "Settings",
+    "save": "Save preferences",
+    "close": "Close without saving",
+    "reopenFooter": "Cookie & analytics settings",
+    "necessaryLabel": "Strictly necessary",
+    "necessaryDesc": "Stores language, text-scale / high-contrast choices, and your privacy preference. Always active.",
+    "functionalLabel": "Functional preferences",
+    "functionalDesc": "Remembers map preferences and recent stop shortcuts locally on your device.",
+    "analyticsLabel": "Analytics & usability heatmaps",
+    "analyticsDesc": "Privacy-first visit statistics and click/scroll heatmaps (Matomo, PostHog, GA4, Clarity) to improve navigation. Form inputs and personal data are masked.",
+    "marketingLabel": "External measurement",
+    "marketingDesc": "Campaign attribution measurement via Google Tag Manager when permitted by your browser.",
+    "gpcActiveNote": "Global Privacy Control (GPC) signal detected in your browser — external marketing measurement is disabled automatically."
   }
 }

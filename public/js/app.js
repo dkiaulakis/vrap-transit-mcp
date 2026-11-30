@@ -637,11 +637,12 @@
   function buildLabeledPinElement(shortLabel, titleText, variant = 'start') {
     const pin = el('button', `map-label-pin map-label-pin--${variant}`);
     pin.type = 'button';
-    pin.setAttribute('aria-label', titleText ? `${shortLabel}: ${titleText}` : shortLabel);
+    const accessible = titleText ? `${shortLabel} ${titleText}` : shortLabel;
+    pin.dataset.pinHasVisibleText = '1';
+    pin.title = accessible;
     pin.appendChild(el('span', 'map-label-pin__tag', shortLabel));
     if (titleText) {
-      const clipped = titleText.length > 22 ? `${titleText.slice(0, 21)}…` : titleText;
-      pin.appendChild(el('span', 'map-label-pin__name', clipped));
+      pin.append(' ', el('span', 'map-label-pin__name', titleText));
     }
     return pin;
   }
@@ -910,6 +911,11 @@
           .addTo(mapInstance);
         const mkEl = marker.getElement();
         if (mkEl) {
+          if (mkEl.dataset && mkEl.dataset.pinHasVisibleText === '1') {
+            mkEl.removeAttribute('aria-label');
+          } else if (m.label) {
+            mkEl.setAttribute('aria-label', m.label);
+          }
           mkEl.style.zIndex =
             m.role === 'board' || m.role === 'alight' || m.role === 'current'
               ? '6'
@@ -1499,6 +1505,7 @@
         lat: loc.lat,
         lon: loc.lon,
         label: loc.title || '',
+        anchor: loc.key === 'depot' ? 'bottom' : 'top',
         htmlElement: buildLabeledPinElement(loc.key === 'depot' ? 'D' : 'A', loc.title || '', loc.key === 'depot' ? 'end' : 'start'),
         openPopup: loc.key === 'admin' && window.innerWidth >= 768,
         popupDom: buildJourneyMarkerDom(loc.title || '', loc.address || '', loc.hours || '', loc.lat, loc.lon, loc.key === 'depot' ? 'end' : 'start'),
@@ -1506,7 +1513,7 @@
       return ensureMapAndRender(
         { type: 'FeatureCollection', features: [] },
         contactMarkers,
-        { fitMarkers: contactMarkers, padding: 60, maxZoom: 14.5 },
+        { fitMarkers: contactMarkers, padding: { top: 75, bottom: 75, left: 85, right: 85 }, maxZoom: 14.5 },
       );
     }
     return renderItineraryOnMap(0);

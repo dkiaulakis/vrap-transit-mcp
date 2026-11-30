@@ -32,7 +32,10 @@
     "homeAria": "Torna alla home page",
     "menuOpen": "Apri menu",
     "menuClose": "Chiudi menu",
-    "contacts": "Contatti"
+    "contacts": "Contatti",
+    "primaryNavAria": "Navigazione principale",
+    "mobileNavAria": "Navigazione mobile",
+    "breadcrumbAria": "Percorso di navigazione"
   },
   "alerts": {
     "title": "Avvisi di servizio e notizie",
@@ -187,7 +190,16 @@
     "moreOptionsToggle": "Altre opzioni (orario, via, raggio a piedi)",
     "detailsToggle": "Fermate, indicazioni e tariffe",
     "nearbyStopsToggle": "Fermate vicine ({count}, entro {radius})",
-    "alertsCompact": "Avviso ({count})"
+    "alertsCompact": "Avviso ({count})",
+    "faqOverviewQ": "Quali linee copre il pianificatore del Parco Autobus del Distretto di Vilnius?",
+    "faqOverviewA": "Il pianificatore unisce tutti gli orari ufficiali suburbani e locali del distretto di Vilnius (45 linee e oltre 900 fermate), il registro ufficiale degli indirizzi e gli interscambi urbani JUDU in un’unica ricerca.",
+    "serviceFactsHeading": "Dati ufficiali del servizio e tariffe T3-410",
+    "dataUpdatedLabel": "Orari aggiornati",
+    "officialSourcesLabel": "Fonti ufficiali",
+    "routesCountLabel": "Linee",
+    "stopsCountLabel": "Fermate",
+    "tariffSummaryLabel": "Tariffa base (T3-410)",
+    "dispatchLabel": "Centrale 24/7"
   },
   "routes": {
     "title": "Linee e orari alle fermate",
@@ -330,7 +342,9 @@
     "reportingChannelsHeading": "Canali di segnalazione",
     "relatedPagesHeading": "Pagine correlate",
     "openExternalPortal": "Apri portale appalti",
-    "downloadPdf": "Scarica PDF"
+    "downloadPdf": "Scarica PDF",
+    "videoTranscriptToggle": "Trascrizione video",
+    "videoTranscriptBody": "Questo breve video mostra come pianificare un viaggio nel distretto di Vilnius (VRAP) per fermata, località o indirizzo esatto, controllare partenze e avvisi di servizio, consultare le tariffe T3-410 e segnalare oggetti smarriti o chiamare la centrale 24/7 (+370 5 237 1837)."
   },
   "lostFound": {
     "title": "Oggetti smarriti",
@@ -503,5 +517,25 @@
     "scaleLabel": "Testo e interfaccia",
     "highContrastLabel": "Alto contrasto",
     "resetBtn": "Ripristina (100%)"
+  },
+  "consent": {
+    "regionAria": "Preferenze cookie e analisi",
+    "title": "Cookie, statistiche e mappe di calore",
+    "summary": "I dati essenziali memorizzano lingua e dimensione del testo. Statistiche e mappe di calore (Matomo, PostHog con campi mascherati, GA4, Microsoft Clarity) si attivano solo dopo il tuo consenso.",
+    "acceptAll": "Accetta tutto",
+    "rejectAll": "Rifiuta tutto",
+    "settings": "Personalizza",
+    "save": "Salva preferenze",
+    "close": "Chiudi senza salvare",
+    "reopenFooter": "Impostazioni cookie e privacy",
+    "necessaryLabel": "Strettamente necessari",
+    "necessaryDesc": "Conservano lingua, scala del testo, contrasto elevato e la tua scelta sulla privacy. Sempre attivi.",
+    "functionalLabel": "Preferenze funzionali",
+    "functionalDesc": "Ricordano la visualizzazione della mappa e le ricerche recenti sul dispositivo.",
+    "analyticsLabel": "Analisi e mappe di calore",
+    "analyticsDesc": "Statistiche anonime e mappe di clic (Matomo, PostHog, GA4, Clarity) per migliorare il sito. I campi dei moduli sono mascherati.",
+    "marketingLabel": "Misurazione esterna",
+    "marketingDesc": "Misurazione aggregata tramite Google Tag Manager quando consentito dal browser.",
+    "gpcActiveNote": "Segnale Global Privacy Control (GPC) rilevato: i tag di marketing esterni sono disattivati automaticamente."
   }
 }

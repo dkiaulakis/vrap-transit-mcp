@@ -10,7 +10,7 @@ import {
   renderExpandMapButton,
   renderMapCompareToolbar,
 } from './helpers.js';
-import { renderExternalArrowSvg } from './illustrations.js';
+import { renderArrowRightSvg, renderExternalArrowSvg } from './illustrations.js';
 import { JUDU_SCHEMA_URL } from './planner.js';
 import { generateQrSvg } from './qr.js';
 
@@ -41,7 +41,7 @@ export function renderRoutesListPage({ lang, corridors = [], routes = [], active
       return `<a class="card route-row js-route-row" href="/${escapeHtml(lang)}/route/${encodeURIComponent(r.route_id)}" data-search="${escapeHtml(`${r.route_short_name} ${r.route_long_name}`.toLowerCase())}">
         <span class="route-pill route-pill--lg tabular-nums" style="background:${escapeHtml(bg)};color:${escapeHtml(fg)}">${escapeHtml(r.route_short_name)}</span>
         <span class="route-row__name">${escapeHtml(r.route_long_name)}</span>
-        <span class="route-row__chevron" aria-hidden="true">→</span>
+        <span class="route-row__chevron" aria-hidden="true">${renderArrowRightSvg()}</span>
       </a>`;
     })
     .join('');
@@ -182,7 +182,7 @@ export function renderRouteDetailPage({
       : '';
 
   return `<div class="container">
-    <nav class="breadcrumb" aria-label="Breadcrumb">
+    <nav class="breadcrumb" aria-label="${escapeHtml(t(lang, 'nav.breadcrumbAria'))}">
       <a href="/${escapeHtml(lang)}/routes">${escapeHtml(t(lang, 'nav.routes'))}</a>
       ${corridor ? ` / <a href="/${escapeHtml(lang)}/routes?corridor=${encodeURIComponent(corridor.slug)}">${escapeHtml(pickCorridorTitle(corridor, lang))}</a>` : ''}
       / <span aria-current="page">${escapeHtml(route.route_short_name)}</span>
@@ -272,7 +272,7 @@ export function renderStopDetailPage({
             <span class="tabular-nums">${escapeHtml(platformList.length)}</span>
           </div>
           <p class="muted-note">${escapeHtml(t(lang, 'routes.nearbyStopsHint'))}</p>
-          <div class="card table-scroll">
+          <div class="card table-scroll" tabindex="0" role="region" aria-label="${escapeHtml(t(lang, 'routes.nearbyStopsHeading'))}">
             <table class="data-table nearby-stops-table">
               <thead>
                 <tr>
@@ -354,7 +354,7 @@ export function renderStopDetailPage({
 
   const departuresHtml =
     groupedDepartures.length > 0
-      ? `<div class="card table-scroll">
+      ? `<div class="card table-scroll" tabindex="0" role="region" aria-label="${escapeHtml(t(lang, 'routes.colDepartures'))}">
           <table class="data-table departures-table">
             <thead>
               <tr>
@@ -422,7 +422,7 @@ export function renderStopDetailPage({
   const planToStopUrl = `/${escapeHtml(lang)}/?toId=${encodeURIComponent(`stop:${stop.stop_id}`)}&to=${encodeURIComponent(stop.stop_name)}`;
 
   return `<div class="container">
-    <nav class="breadcrumb" aria-label="Breadcrumb">
+    <nav class="breadcrumb" aria-label="${escapeHtml(t(lang, 'nav.breadcrumbAria'))}">
       <a href="/${escapeHtml(lang)}/routes">${escapeHtml(t(lang, 'nav.routes'))}</a> /
       <span aria-current="page">${escapeHtml(stop.stop_name)}</span>
     </nav>

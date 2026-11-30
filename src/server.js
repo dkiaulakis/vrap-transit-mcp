@@ -9,6 +9,7 @@ import { createPagesRouter, createDiscoveryRouter } from './routes/pages.js';
 import { createMcpHttpRouter } from './mcp/server.js';
 import { emergencyMiddleware } from './services/emergencyService.js';
 import { createContactBurstLimiter, createRateLimiter } from './services/formSpamShield.js';
+import { getPublicTrackingConfig, getTrackingCspOrigins } from './services/trackingConfig.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
@@ -22,23 +23,33 @@ export function createApp(db, opts = {}) {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
+  const trackingConfig = opts.trackingConfig || getPublicTrackingConfig(opts.env || process.env);
+  const trackingCsp = getTrackingCspOrigins(trackingConfig);
+
   app.use(
     helmet({
+      frameguard: { action: 'deny' },
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
-          scriptSrc: ["'self'"],
+          scriptSrc: ["'self'", ...trackingCsp.scriptSrc],
           styleSrc: ["'self'", "'unsafe-inline'"],
-          imgSrc: ["'self'", 'data:', 'https://tiles.openfreemap.org', 'https://www.vrap.lt'],
-          connectSrc: ["'self'", 'https://tiles.openfreemap.org', 'https://get.data.gov.lt'],
+          imgSrc: ["'self'", 'data:', 'https://tiles.openfreemap.org', 'https://www.vrap.lt', ...trackingCsp.imgSrc],
+          connectSrc: ["'self'", 'https://tiles.openfreemap.org', 'https://get.data.gov.lt', ...trackingCsp.connectSrc],
           workerSrc: ["'self'", 'blob:'],
           mediaSrc: ["'self'"],
           fontSrc: ["'self'", 'data:'],
-          frameAncestors: ["'none'"]
-        }
-      }
-    })
+          frameAncestors: ["'none'"],
+        },
+      },
+    }),
   );
+
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+    next();
+  });
 
   app.use(compression());
 
@@ -95,6 +106,7 @@ export function createApp(db, opts = {}) {
   const sharedContactLimiter = opts.contactLimiter || createContactBurstLimiter(opts.contactRateLimit || { windowMs: 3_600_000, max: 3 });
   const routeOpts = {
     ...opts,
+    trackingConfig,
     lostFoundLimiter: sharedLostFoundLimiter,
     contactLimiter: sharedContactLimiter,
   };

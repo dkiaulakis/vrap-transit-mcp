@@ -32,7 +32,10 @@
     "homeAria": "Retour à l'accueil",
     "menuOpen": "Ouvrir le menu",
     "menuClose": "Fermer le menu",
-    "contacts": "Contact"
+    "contacts": "Contact",
+    "primaryNavAria": "Navigation principale",
+    "mobileNavAria": "Navigation mobile",
+    "breadcrumbAria": "Fil d’Ariane"
   },
   "alerts": {
     "title": "Infos trafic et actualités",
@@ -187,7 +190,16 @@
     "moreOptionsToggle": "Plus d’options (horaire, via, rayon à pied)",
     "detailsToggle": "Arrêts, indications et tarifs",
     "nearbyStopsToggle": "Arrêts proches ({count}, jusqu’à {radius})",
-    "alertsCompact": "Avis ({count})"
+    "alertsCompact": "Avis ({count})",
+    "faqOverviewQ": "Quelles lignes couvre le planificateur du Parc d’autobus du district de Vilnius ?",
+    "faqOverviewA": "Le planificateur réunit les horaires officiels suburbains et locaux du district de Vilnius (45 lignes et plus de 900 arrêts), les adresses officielles du Registre et les correspondances urbaines JUDU dans une seule recherche.",
+    "serviceFactsHeading": "Données officielles du service et tarifs T3-410",
+    "dataUpdatedLabel": "Horaires mis à jour",
+    "officialSourcesLabel": "Sources officielles",
+    "routesCountLabel": "Lignes",
+    "stopsCountLabel": "Arrêts",
+    "tariffSummaryLabel": "Tarif de base (T3-410)",
+    "dispatchLabel": "Régulation 24/7"
   },
   "routes": {
     "title": "Lignes et horaires aux arrêts",
@@ -330,7 +342,9 @@
     "reportingChannelsHeading": "Canaux de signalement",
     "relatedPagesHeading": "Pages associées",
     "openExternalPortal": "Ouvrir le portail des marchés",
-    "downloadPdf": "Télécharger le PDF"
+    "downloadPdf": "Télécharger le PDF",
+    "videoTranscriptToggle": "Transcription de la vidéo",
+    "videoTranscriptBody": "Cette vidéo présente la recherche d’itinéraires dans le district de Vilnius (VRAP) par arrêt, localité ou adresse exacte, les départs en temps réel, les alertes trafic, les tarifs T3-410 ainsi que les objets trouvés en ligne et la permanence 24/7 (+370 5 237 1837)."
   },
   "lostFound": {
     "title": "Objets trouvés",
@@ -503,5 +517,25 @@
     "scaleLabel": "Texte et interface",
     "highContrastLabel": "Contraste élevé",
     "resetBtn": "Réinitialiser (100 %)"
+  },
+  "consent": {
+    "regionAria": "Préférences de cookies et de mesure d’audience",
+    "title": "Cookies, statistiques et cartes de chaleur",
+    "summary": "Le stockage strictement nécessaire conserve la langue et la taille du texte. Les outils d’analyse et cartes de chaleur (Matomo, PostHog avec saisie masquée, GA4, Microsoft Clarity) ne s’activent qu’avec votre consentement.",
+    "acceptAll": "Tout accepter",
+    "rejectAll": "Tout refuser",
+    "settings": "Paramétrer",
+    "save": "Enregistrer",
+    "close": "Fermer sans enregistrer",
+    "reopenFooter": "Paramètres des cookies",
+    "necessaryLabel": "Strictement nécessaires",
+    "necessaryDesc": "Enregistrent la langue, la taille de police, le contraste élevé et votre choix de confidentialité. Toujours actifs.",
+    "functionalLabel": "Préférences fonctionnelles",
+    "functionalDesc": "Mémorisent l’affichage de la carte et vos recherches récentes localement.",
+    "analyticsLabel": "Analytique et cartes de chaleur",
+    "analyticsDesc": "Statistiques anonymisées et cartes d’ergonomie (Matomo, PostHog, GA4, Clarity). Aucune donnée de formulaire n’est enregistrée.",
+    "marketingLabel": "Mesure externe",
+    "marketingDesc": "Mesure agrégée de provenance via Google Tag Manager lorsque votre navigateur l’autorise.",
+    "gpcActiveNote": "Signal Global Privacy Control (GPC) détecté — la mesure marketing externe est automatiquement désactivée."
   }
 }

@@ -1,5 +1,7 @@
 import { ENDONYMS, OG_LOCALES, SUPPORTED_LANGS, formatHrefLangs, t } from '../i18n/index.js';
+import { getPublicTrackingConfig } from '../services/trackingConfig.js';
 import { escapeHtml, safeJsonForScript } from './helpers.js';
+import { renderChevronSvg, renderCloseSvg, renderExternalArrowSvg } from './illustrations.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -68,22 +70,47 @@ function stripLangPrefix(pathname) {
   return ensured.replace(re, '') || '/';
 }
 
-function buildJsonLdGraph({ lang, baseUrl, breadcrumbs, extraSchemas = [] }) {
+function buildJsonLdGraph({ lang, baseUrl, canonicalUrl, title, description, dateModified, breadcrumbs, extraSchemas = [] }) {
   const origin = String(baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
+  const orgId = `${origin}/#organization`;
   const agency = {
-    '@type': 'TransitAgency',
-    '@id': `${origin}/#agency`,
+    '@type': ['GovernmentOrganization', 'LocalBusiness'],
+    '@id': orgId,
     name: 'SĮ „Vilniaus rajono autobusų parkas“',
     alternateName: t(lang, 'meta.siteName'),
     url: `${origin}/${lang}/`,
     logo: `${origin}/assets/vrap-logo.png`,
+    image: `${origin}/assets/og-share.png`,
     telephone: '+37052371837',
     email: 'info@vrap.lt',
+    priceRange: '€1.00 - €48.00',
+    sameAs: ['https://www.vrap.lt', 'https://www.vrsa.lt', 'https://data.gov.lt'],
+    knowsAbout: [
+      'Vilnius District Public Bus Transit',
+      'GTFS Bus Timetables',
+      'Suburban Bus Routes LT',
+      'T3-410 Municipal Bus Tariffs',
+    ],
+    openingHoursSpecification: [
+      {
+        '@type': 'OpeningHoursSpecification',
+        dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+        opens: '00:00',
+        closes: '23:59',
+      },
+      {
+        '@type': 'OpeningHoursSpecification',
+        dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+        opens: '08:00',
+        closes: '17:00',
+      },
+    ],
     address: {
       '@type': 'PostalAddress',
       streetAddress: 'Švenčionių g. 112',
       addressLocality: 'Nemenčinė',
       addressRegion: 'Vilniaus rajonas',
+      postalCode: 'LT-15168',
       addressCountry: 'LT',
     },
     areaServed: {
@@ -98,12 +125,25 @@ function buildJsonLdGraph({ lang, baseUrl, breadcrumbs, extraSchemas = [] }) {
     name: t(lang, 'meta.siteName'),
     url: `${origin}/${lang}/`,
     inLanguage: lang,
-    publisher: { '@id': `${origin}/#agency` },
+    publisher: { '@id': orgId },
     potentialAction: {
       '@type': 'SearchAction',
       target: `${origin}/${lang}/?from={search_term_string}`,
       'query-input': 'required name=search_term_string',
     },
+  };
+
+  const pageUrl = canonicalUrl || `${origin}/${lang}/`;
+  const webPage = {
+    '@type': 'WebPage',
+    '@id': `${pageUrl}#webpage`,
+    url: pageUrl,
+    name: title || t(lang, 'meta.siteName'),
+    description: description || '',
+    inLanguage: lang,
+    dateModified: String(dateModified || new Date().toISOString().slice(0, 10)).slice(0, 10),
+    isPartOf: { '@id': `${origin}/#website` },
+    about: { '@id': orgId },
   };
 
   const crumbsList = (breadcrumbs && breadcrumbs.length > 0
@@ -121,20 +161,9 @@ function buildJsonLdGraph({ lang, baseUrl, breadcrumbs, extraSchemas = [] }) {
     itemListElement: crumbsList,
   };
 
-  const organization = {
-    '@type': 'Organization',
-    '@id': `${origin}/#organization`,
-    name: agency.name,
-    alternateName: agency.alternateName,
-    url: origin,
-    logo: agency.logo,
-    telephone: agency.telephone,
-    email: agency.email,
-    address: agency.address,
-  };
   return {
     '@context': 'https://schema.org',
-    '@graph': [agency, organization, website, breadcrumbSchema, ...extraSchemas],
+    '@graph': [agency, website, webPage, breadcrumbSchema, ...extraSchemas],
   };
 }
 
@@ -153,6 +182,10 @@ export function renderLayout({
   topAlerts = [],
   breadcrumbs = [],
   extraSchemas = [],
+  preloadImages = [],
+  dateModified = '',
+  gpc = false,
+  trackingConfig = null,
   bodyHtml = '',
   pageData = null,
 }) {
@@ -163,6 +196,16 @@ export function renderLayout({
   const ogLocale = OG_LOCALES[lang] || 'lt_LT';
   const navItems = buildNavItems(lang);
   const year = new Date().getUTCFullYear();
+  const trackCfg = trackingConfig || getPublicTrackingConfig();
+  const clientTrackPayload = {
+    gtmId: trackCfg.gtmId || '',
+    ga4Id: trackCfg.ga4Id || '',
+    matomoUrl: trackCfg.matomoUrl || '',
+    matomoSiteId: trackCfg.matomoSiteId || '',
+    posthogHost: trackCfg.posthogHost || '',
+    posthogKey: trackCfg.posthogKey || '',
+    clarityId: trackCfg.clarityId || '',
+  };
 
   const hrefLangTags = hrefLangs
     .map((h) => `<link rel="alternate" hreflang="${escapeHtml(h.hreflang)}" href="${escapeHtml(h.href)}">`)
@@ -193,7 +236,7 @@ export function renderLayout({
         <div class="container top-notice__inner top-notice__expanded" id="slim-top-alert-body">
           ${
             hasManyAlerts
-              ? `<button type="button" class="top-notice__nav top-notice__nav--prev" data-alert-prev aria-label="${escapeHtml(t(lang, 'alerts.carouselPrev'))}" title="${escapeHtml(t(lang, 'alerts.carouselPrev'))}">‹</button>`
+              ? `<button type="button" class="top-notice__nav top-notice__nav--prev" data-alert-prev aria-label="${escapeHtml(t(lang, 'alerts.carouselPrev'))}" title="${escapeHtml(t(lang, 'alerts.carouselPrev'))}">${renderChevronSvg('left')}</button>`
               : ''
           }
           <div class="top-notice__viewport">
@@ -215,12 +258,12 @@ export function renderLayout({
           <div class="top-notice__controls">
             ${
               hasManyAlerts
-                ? `<button type="button" class="top-notice__nav top-notice__nav--next" data-alert-next aria-label="${escapeHtml(t(lang, 'alerts.carouselNext'))}" title="${escapeHtml(t(lang, 'alerts.carouselNext'))}">›</button>
+                ? `<button type="button" class="top-notice__nav top-notice__nav--next" data-alert-next aria-label="${escapeHtml(t(lang, 'alerts.carouselNext'))}" title="${escapeHtml(t(lang, 'alerts.carouselNext'))}">${renderChevronSvg('right')}</button>
                    <a class="top-notice__counter tabular-nums" data-alert-counter href="/${escapeHtml(lang)}/alerts?active=1" title="${escapeHtml(t(lang, 'alerts.viewAll'))}">${escapeHtml(t(lang, 'alerts.carouselCounter', { current: 1, total: alertsList.length }))}</a>`
                 : ''
             }
             <button type="button" class="top-notice__toggle" data-toggle-alert-bar aria-expanded="true" aria-controls="slim-top-alert-body" aria-label="${escapeHtml(t(lang, 'alerts.bannerCollapse'))}" title="${escapeHtml(t(lang, 'alerts.bannerCollapse'))}">
-              <span class="top-notice__chevron" aria-hidden="true">▴</span>
+              <span class="top-notice__chevron" aria-hidden="true">${renderChevronSvg('up')}</span>
             </button>
           </div>
         </div>
@@ -231,23 +274,54 @@ export function renderLayout({
               <span class="top-notice__collapsed-dot${hasDisruption ? ' is-disruption' : ''}" aria-hidden="true"></span>
               <span class="top-notice__collapsed-text">${escapeHtml(t(lang, 'alerts.bannerCollapsedLabel', { count: alertsList.length }))}</span>
             </span>
-            <span class="top-notice__expand-hint">${escapeHtml(t(lang, 'alerts.bannerExpand'))} <span aria-hidden="true">▾</span></span>
+            <span class="top-notice__expand-hint">${escapeHtml(t(lang, 'alerts.bannerExpand'))} <span aria-hidden="true">${renderChevronSvg('down')}</span></span>
           </button>
         </div>
       </div>`
     : '';
 
-  const jsonLd = buildJsonLdGraph({ lang, baseUrl: origin, breadcrumbs, extraSchemas });
+  const ogAltTags = SUPPORTED_LANGS.filter((code) => code !== lang)
+    .map((code) => `<meta property="og:locale:alternate" content="${escapeHtml(OG_LOCALES[code])}">`)
+    .join('\n  ');
+  const preloadTags = (Array.isArray(preloadImages) ? preloadImages : [])
+    .filter((p) => p && p.href)
+    .map(
+      (p) =>
+        `<link rel="preload" as="image" href="${escapeHtml(p.href)}"${p.type ? ` type="${escapeHtml(p.type)}"` : ''}>`,
+    )
+    .join('\n  ');
+  const verificationMetaTags = [
+    trackCfg.gscVerification
+      ? `<meta name="google-site-verification" content="${escapeHtml(trackCfg.gscVerification)}">`
+      : '',
+    trackCfg.bingVerification
+      ? `<meta name="msvalidate.01" content="${escapeHtml(trackCfg.bingVerification)}">`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n  ');
+
+  const jsonLd = buildJsonLdGraph({
+    lang,
+    baseUrl: origin,
+    canonicalUrl,
+    title,
+    description,
+    dateModified,
+    breadcrumbs,
+    extraSchemas,
+  });
 
   return `<!DOCTYPE html>
-<html lang="${escapeHtml(lang)}">
+<html lang="${escapeHtml(lang)}"${gpc ? ' data-gpc="1"' : ''}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="text-scale" content="scale">
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}">
-  <meta name="robots" content="index, follow">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  ${verificationMetaTags}
   <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
   <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs Transit Manifest">
   <link rel="alternate" type="text/markdown" href="/skill.md" title="AI Agent Skill (SKILL.md)">
@@ -258,11 +332,15 @@ export function renderLayout({
   <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
   <meta property="og:site_name" content="${escapeHtml(t(lang, 'meta.siteName'))}">
   <meta property="og:locale" content="${escapeHtml(ogLocale)}">
-  <meta property="og:image" content="${escapeHtml(origin)}/assets/vrap-logo.png">
-  <meta name="twitter:card" content="summary">
+  ${ogAltTags}
+  <meta property="og:image" content="${escapeHtml(origin)}/assets/og-share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="${escapeHtml(t(lang, 'meta.siteName'))}">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${escapeHtml(title)}">
   <meta name="twitter:description" content="${escapeHtml(description)}">
-  <meta name="twitter:image" content="${escapeHtml(origin)}/assets/vrap-logo.png">
+  <meta name="twitter:image" content="${escapeHtml(origin)}/assets/og-share.png">
   <meta name="theme-color" content="#0E4D44">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -271,6 +349,7 @@ export function renderLayout({
   <link rel="manifest" href="/manifest.webmanifest?lang=${escapeHtml(lang)}">
   <link rel="icon" type="image/png" href="/assets/vrap-icon.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+  ${preloadTags}
   <style id="critical-carousel">${CRITICAL_CAROUSEL_CSS}</style>
   <link rel="stylesheet" href="${assetUrl('css/app.css')}">
   <script type="application/ld+json">${safeJsonForScript(jsonLd)}</script>
@@ -281,14 +360,17 @@ export function renderLayout({
   <header class="site-header">
     <div class="container site-header__inner">
       <a class="brand" href="/${escapeHtml(lang)}/" title="${escapeHtml(t(lang, 'nav.homeAria'))}">
-        <img src="/assets/vrap-logo.png" alt="${escapeHtml(t(lang, 'footer.brandName'))}" width="132" height="40" class="brand__logo">
+        <picture>
+          <source srcset="/assets/vrap-logo.webp" type="image/webp">
+          <img src="/assets/vrap-logo.png" alt="${escapeHtml(t(lang, 'footer.brandName'))}" width="132" height="40" class="brand__logo">
+        </picture>
         <span class="brand__meta">
           <span class="brand__name">${escapeHtml(t(lang, 'meta.siteName'))}</span>
           <span class="brand__badge">${escapeHtml(t(lang, 'meta.officialBadge'))}</span>
         </span>
       </a>
 
-      <nav class="desktop-nav" aria-label="Primary navigation">
+      <nav class="desktop-nav" aria-label="${escapeHtml(t(lang, 'nav.primaryNavAria'))}">
         ${navItems
           .map(
             (item) =>
@@ -322,7 +404,7 @@ export function renderLayout({
           <svg class="lang-switcher__globe" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
           <span class="lang-switcher__code">${escapeHtml(lang.toUpperCase())}</span>
           <span class="lang-switcher__label">${escapeHtml(ENDONYMS[lang])}</span>
-          <span class="lang-switcher__chevron" aria-hidden="true">▾</span>
+          <span class="lang-switcher__chevron" aria-hidden="true">${renderChevronSvg('down')}</span>
         </summary>
         <div class="lang-switcher__menu" role="navigation" aria-label="${escapeHtml(t(lang, 'nav.languageSwitcherAria'))}">
           ${langSwitcherLinks}
@@ -341,15 +423,18 @@ export function renderLayout({
   <aside id="pwa-install-card" class="pwa-install-card" role="region" aria-label="${escapeHtml(t(lang, 'pwa.installBannerTitle'))}" hidden>
     <div class="pwa-install-card__row">
       <div class="pwa-install-card__body">
-        <img src="/assets/icon-192.png" alt="" width="36" height="36" class="pwa-install-card__icon" aria-hidden="true">
+        <picture>
+          <source srcset="/assets/icon-192.webp" type="image/webp">
+          <img src="/assets/icon-192.png" alt="" width="36" height="36" class="pwa-install-card__icon" aria-hidden="true">
+        </picture>
         <div class="pwa-install-card__copy">
           <strong class="pwa-install-card__title">${escapeHtml(t(lang, 'pwa.installBannerTitle'))}</strong>
           <p class="pwa-install-card__sub">${escapeHtml(t(lang, 'pwa.installBannerSub'))}</p>
         </div>
       </div>
       <div class="pwa-install-card__actions">
-        <button type="button" id="pwa-install-btn" class="btn btn--primary btn--sm" data-installed-label="${escapeHtml(t(lang, 'pwa.installedBadge'))}">${escapeHtml(t(lang, 'pwa.installBtn'))}</button>
-        <button type="button" id="pwa-install-close" class="btn btn--ghost btn--sm" aria-label="${escapeHtml(t(lang, 'common.close'))}">×</button>
+        <button type="button" id="pwa-install-btn" class="btn btn--primary btn--sm" data-installed-label="${escapeHtml(t(lang, 'pwa.installedBadge'))}" data-mpro-track-action="pwa_install" data-mpro-track-category="pwa">${escapeHtml(t(lang, 'pwa.installBtn'))}</button>
+        <button type="button" id="pwa-install-close" class="btn btn--ghost btn--sm" aria-label="${escapeHtml(t(lang, 'common.close'))}">${renderCloseSvg()}</button>
       </div>
     </div>
     <p id="pwa-install-hint" class="pwa-install-card__hint" data-ios-hint="${escapeHtml(t(lang, 'pwa.iosHint'))}" data-android-hint="${escapeHtml(t(lang, 'pwa.androidHint'))}" data-desktop-hint="${escapeHtml(t(lang, 'pwa.desktopHint'))}" data-inapp-hint="${escapeHtml(t(lang, 'pwa.inAppHint'))}" hidden>${escapeHtml(t(lang, 'pwa.iosHint'))}</p>
@@ -390,17 +475,20 @@ export function renderLayout({
           <h3>${escapeHtml(t(lang, 'footer.colContacts'))}</h3>
           <ul class="site-footer__list">
             <li><a href="/${escapeHtml(lang)}/contacts">${escapeHtml(t(lang, 'nav.contacts'))}</a></li>
-            <li><a href="tel:+37052371837">+370 5 237 1837 (${escapeHtml(t(lang, 'info.dispatchHeading'))})</a></li>
-            <li><a href="tel:+37052381047">+370 5 238 1047 (${escapeHtml(t(lang, 'info.officeHeading'))})</a></li>
-            <li><a href="mailto:info@vrap.lt">info@vrap.lt</a></li>
+            <li><a href="tel:+37052371837" data-mpro-track-action="call_dispatch" data-mpro-track-category="contact">+370 5 237 1837 (${escapeHtml(t(lang, 'info.dispatchHeading'))})</a></li>
+            <li><a href="tel:+37052381047" data-mpro-track-action="call_office" data-mpro-track-category="contact">+370 5 238 1047 (${escapeHtml(t(lang, 'info.officeHeading'))})</a></li>
+            <li><a href="mailto:info@vrap.lt" data-mpro-track-action="email_park" data-mpro-track-category="contact">info@vrap.lt</a></li>
             <li><a href="/${escapeHtml(lang)}/ai">${escapeHtml(t(lang, 'footer.developerMcpLink'))}</a></li>
-            <li><a href="/skill.md" target="_blank" rel="noopener noreferrer" aria-label="SKILL.md (${escapeHtml(t(lang, 'ai.opensNewTab'))})">skill.md ↗</a> · <a href="/llms.txt" target="_blank" rel="noopener noreferrer" aria-label="llms.txt (${escapeHtml(t(lang, 'ai.opensNewTab'))})">llms.txt ↗</a> · <a href="/.well-known/mcp.json" target="_blank" rel="noopener noreferrer" aria-label="mcp.json (${escapeHtml(t(lang, 'ai.opensNewTab'))})">mcp.json ↗</a></li>
+            <li><a href="/skill.md" target="_blank" rel="noopener noreferrer" aria-label="SKILL.md (${escapeHtml(t(lang, 'ai.opensNewTab'))})">skill.md ${renderExternalArrowSvg()}</a> · <a href="/llms.txt" target="_blank" rel="noopener noreferrer" aria-label="llms.txt (${escapeHtml(t(lang, 'ai.opensNewTab'))})">llms.txt ${renderExternalArrowSvg()}</a> · <a href="/.well-known/mcp.json" target="_blank" rel="noopener noreferrer" aria-label="mcp.json (${escapeHtml(t(lang, 'ai.opensNewTab'))})">mcp.json ${renderExternalArrowSvg()}</a></li>
           </ul>
         </div>
       </div>
       <div class="site-footer__inner">
         <div class="site-footer__brand">
-          <img src="/assets/vrap-icon.png" alt="" width="36" height="36" aria-hidden="true">
+          <picture>
+            <source srcset="/assets/vrap-icon.webp" type="image/webp">
+            <img src="/assets/vrap-icon.png" alt="" width="36" height="36" aria-hidden="true">
+          </picture>
           <div>
             <p class="site-footer__title">${escapeHtml(t(lang, 'footer.brandName'))}</p>
             <p class="site-footer__note">${escapeHtml(t(lang, 'footer.preservedLogoNote'))}</p>
@@ -410,13 +498,58 @@ export function renderLayout({
           <p>${escapeHtml(t(lang, 'footer.openDataAttribution'))}</p>
           <p>${escapeHtml(t(lang, 'footer.accessibilityNote'))}</p>
           <p>${escapeHtml(t(lang, 'footer.copyright', { year }))}</p>
-          <p class="site-footer__pwa"><button type="button" id="pwa-reopen-btn" class="btn btn--secondary btn--sm pwa-reopen-btn">${escapeHtml(t(lang, 'pwa.addIconFooter'))}</button></p>
+          <p class="site-footer__pwa">
+            <button type="button" id="pwa-reopen-btn" class="btn btn--secondary btn--sm pwa-reopen-btn">${escapeHtml(t(lang, 'pwa.addIconFooter'))}</button>
+            <button type="button" id="vrap-consent-reopen" class="btn btn--ghost btn--sm consent-reopen-btn">${escapeHtml(t(lang, 'consent.reopenFooter'))}</button>
+          </p>
         </div>
       </div>
     </div>
   </footer>
 
-  <nav class="mobile-bottom-nav" aria-label="Mobile primary navigation">
+  <aside id="vrap-cookie-consent" class="vrap-consent" role="region" aria-label="${escapeHtml(t(lang, 'consent.regionAria'))}" hidden>
+    <div class="vrap-consent__inner">
+      <div class="vrap-consent__copy">
+        <strong class="vrap-consent__title">${escapeHtml(t(lang, 'consent.title'))}</strong>
+        <p class="vrap-consent__summary">${escapeHtml(t(lang, 'consent.summary'))}</p>
+        <p id="vrap-consent-gpc-note" class="vrap-consent__gpc" role="status" hidden>${escapeHtml(t(lang, 'consent.gpcActiveNote'))}</p>
+      </div>
+      <div class="vrap-consent__actions">
+        <button type="button" id="vrap-consent-reject" class="btn btn--secondary vrap-consent__btn">${escapeHtml(t(lang, 'consent.rejectAll'))}</button>
+        <button type="button" id="vrap-consent-accept" class="btn btn--primary vrap-consent__btn">${escapeHtml(t(lang, 'consent.acceptAll'))}</button>
+        <button type="button" id="vrap-consent-settings" class="btn btn--ghost vrap-consent__btn" aria-expanded="false" aria-controls="vrap-consent-details">${escapeHtml(t(lang, 'consent.settings'))}</button>
+      </div>
+    </div>
+    <div id="vrap-consent-details" class="vrap-consent__details" hidden>
+      <div class="vrap-consent__details-head">
+        <strong>${escapeHtml(t(lang, 'consent.settings'))}</strong>
+        <button type="button" class="btn btn--ghost btn--sm vrap-consent__close" data-mpro-action="close-settings" aria-label="${escapeHtml(t(lang, 'consent.close'))}">${renderCloseSvg()}</button>
+      </div>
+      <div class="vrap-consent__grid">
+        <label class="vrap-consent__option is-locked">
+          <input type="checkbox" checked disabled>
+          <span><strong>${escapeHtml(t(lang, 'consent.necessaryLabel'))}</strong><small>${escapeHtml(t(lang, 'consent.necessaryDesc'))}</small></span>
+        </label>
+        <label class="vrap-consent__option" for="vrap-consent-functional">
+          <input type="checkbox" id="vrap-consent-functional">
+          <span><strong>${escapeHtml(t(lang, 'consent.functionalLabel'))}</strong><small>${escapeHtml(t(lang, 'consent.functionalDesc'))}</small></span>
+        </label>
+        <label class="vrap-consent__option" for="vrap-consent-analytics">
+          <input type="checkbox" id="vrap-consent-analytics">
+          <span><strong>${escapeHtml(t(lang, 'consent.analyticsLabel'))}</strong><small>${escapeHtml(t(lang, 'consent.analyticsDesc'))}</small></span>
+        </label>
+        <label class="vrap-consent__option" for="vrap-consent-marketing">
+          <input type="checkbox" id="vrap-consent-marketing">
+          <span><strong>${escapeHtml(t(lang, 'consent.marketingLabel'))}</strong><small>${escapeHtml(t(lang, 'consent.marketingDesc'))}</small></span>
+        </label>
+      </div>
+      <div class="vrap-consent__details-foot">
+        <button type="button" id="vrap-consent-save" class="btn btn--primary">${escapeHtml(t(lang, 'consent.save'))}</button>
+      </div>
+    </div>
+  </aside>
+
+  <nav class="mobile-bottom-nav" aria-label="${escapeHtml(t(lang, 'nav.mobileNavAria'))}">
     ${navItems
       .filter((item) => item.key !== 'lostFound')
       .map(
@@ -427,6 +560,8 @@ export function renderLayout({
   </nav>
 
   ${pageData ? `<script type="application/json" id="vrap-page-data">${safeJsonForScript(pageData)}</script>` : ''}
+  <script type="application/json" id="vrap-tracking-config">${safeJsonForScript(clientTrackPayload)}</script>
+  <script src="${assetUrl('js/consent-tracking.js')}" defer></script>
   <script src="${assetUrl('js/app.js')}" defer></script>
 </body>
 </html>`;

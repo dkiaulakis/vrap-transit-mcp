@@ -32,7 +32,10 @@
     "homeAria": "Grįžti į pradžią",
     "menuOpen": "Atverti meniu",
     "menuClose": "Užverti meniu",
-    "contacts": "Kontaktai"
+    "contacts": "Kontaktai",
+    "primaryNavAria": "Pagrindinė navigacija",
+    "mobileNavAria": "Mobilioji navigacija",
+    "breadcrumbAria": "Navigacijos kelias"
   },
   "alerts": {
     "title": "Eismo pranešimai ir naujienos",
@@ -187,7 +190,16 @@
     "moreOptionsToggle": "Daugiau paieškos parinkčių (laikas, per stotelę, spindulys)",
     "detailsToggle": "Stotelės, nuorodos ir bilietai",
     "nearbyStopsToggle": "Gretimos stotelės ({count}, iki {radius})",
-    "alertsCompact": "Pranešimas ({count})"
+    "alertsCompact": "Pranešimas ({count})",
+    "faqOverviewQ": "Kokius maršrutus apima SĮ „Vilniaus rajono autobusų parkas“ kelionių planuoklis?",
+    "faqOverviewA": "Planuoklis sujungia oficialius Vilniaus rajono priemiestinius ir vietinius autobusų tvarkaraščius (45 maršrutai ir daugiau nei 900 stotelių), Registrų centro adresus, gyvenvietes bei JUDU miesto persėdimus į vieną kelionės paiešką.",
+    "serviceFactsHeading": "Oficialūs paslaugų duomenys ir T3-410 tarifai",
+    "dataUpdatedLabel": "Tvarkaraščiai atnaujinti",
+    "officialSourcesLabel": "Oficialūs šaltiniai",
+    "routesCountLabel": "Maršrutai",
+    "stopsCountLabel": "Stotelės",
+    "tariffSummaryLabel": "Tarifas (T3-410)",
+    "dispatchLabel": "Dispečerinė"
   },
   "routes": {
     "title": "Maršrutai ir stotelių tvarkaraščiai",
@@ -330,7 +342,9 @@
     "reportingChannelsHeading": "Pranešimų apie pažeidimus kanalai",
     "relatedPagesHeading": "Susiję puslapiai",
     "openExternalPortal": "Atidaryti pirkimų sistemą",
-    "downloadPdf": "Atsisiųsti PDF"
+    "downloadPdf": "Atsisiųsti PDF",
+    "videoTranscriptToggle": "Vaizdo įrašo transkripcija (LT)",
+    "videoTranscriptBody": "Vaizdo gide pristatoma, kaip Vilniaus rajono autobusų parko (VRAP) portale susiplanuoti kelionę pagal stotelę, gyvenvietę ar tikslų adresą, patikrinti artimiausios stotelės išvykimo laikus ir aktyvius eismo pranešimus, peržiūrėti tarifus bei pranešti apie pamestus daiktus arba paskambinti dispečerinei telefonu +370 5 237 1837."
   },
   "lostFound": {
     "title": "Pamesti ir rasti daiktai",
@@ -503,5 +517,25 @@
     "scaleLabel": "Šriftas ir elementai",
     "highContrastLabel": "Didelis kontrastas",
     "resetBtn": "Atstatyti (100 %)"
+  },
+  "consent": {
+    "regionAria": "Slapukų ir analitikos nustatymai",
+    "title": "Slapukai, lankomumo statistika ir paspaudimų žemėlapiai",
+    "summary": "Būtinieji slapukai saugo kalbą ir teksto dydžio nustatymus. Analitika ir paspaudimų žemėlapiai (Matomo, PostHog su užmaskuotais įvesties laukais, GA4, Microsoft Clarity) įjungiami tik gavus aiškų jūsų sutikimą.",
+    "acceptAll": "Sutinku su visais",
+    "rejectAll": "Tik būtinieji",
+    "settings": "Pasirinkti",
+    "save": "Išsaugoti pasirinkimą",
+    "close": "Uždaryti neišsaugojus",
+    "reopenFooter": "Slapukų ir analitikos nustatymai",
+    "necessaryLabel": "Būtinieji slapukai",
+    "necessaryDesc": "Kalbos pasirinkimas, šrifto mastelis, didelis kontrastas ir privatumo pasirinkimo išsaugojimas. Veikia visada.",
+    "functionalLabel": "Funkciniai nustatymai",
+    "functionalDesc": "Prisimena pasirinktą žemėlapio rodinį ir paskutines kelionių paieškas jūsų įrenginyje.",
+    "analyticsLabel": "Analitika ir paspaudimų žemėlapiai",
+    "analyticsDesc": "Nuasmeninta apsilankymų statistika ir sąsajos paspaudimų žemėlapiai (Matomo, PostHog, GA4, Clarity) patogumui gerinti. Įvedamų formų duomenys niekada neįrašomi.",
+    "marketingLabel": "Išorinė kampanijų statistika",
+    "marketingDesc": "Srauto šaltinių matavimas per Google Tag Manager, kai leidžia jūsų naršyklė.",
+    "gpcActiveNote": "Naršyklėje įjungtas Global Privacy Control (GPC) signalas — išorinė rinkodaros statistika automatiškai išjungta."
   }
 }

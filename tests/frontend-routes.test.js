@@ -207,10 +207,14 @@ test('Discovery routes, SSR multilingual pages, API endpoints, and XSS protectio
     db.close();
   });
 
-  await t.test('GET / redirects 302 to /lt/', async () => {
+  await t.test('GET / redirects 301 to /lt/ and GET /lt redirects 301 preserving query string', async () => {
     const res = await fetch(`${baseUrl}/`, { redirect: 'manual' });
-    assert.equal(res.status, 302);
+    assert.equal(res.status, 301);
     assert.equal(res.headers.get('location'), '/lt/');
+
+    const noSlash = await fetch(`${baseUrl}/en?from=Vilnius`, { redirect: 'manual' });
+    assert.equal(noSlash.status, 301);
+    assert.equal(noSlash.headers.get('location'), '/en/?from=Vilnius');
   });
 
   await t.test('Invalid language prefix returns 404', async () => {
@@ -228,8 +232,9 @@ test('Discovery routes, SSR multilingual pages, API endpoints, and XSS protectio
       assert.match(html, /hreflang="en"/);
       assert.match(html, /hreflang="it"/);
       assert.match(html, /hreflang="x-default"/);
-      assert.match(html, /"@type":"TransitAgency"/);
+      assert.match(html, /"@type":\["GovernmentOrganization","LocalBusiness"\]/);
       assert.match(html, /"@type":"WebSite"/);
+      assert.match(html, /"@type":"WebPage"/);
       assert.match(html, /"@type":"BreadcrumbList"/);
       assert.match(html, /"@type":"FAQPage"/);
       // Endonym-only switcher without flag emojis
@@ -238,11 +243,11 @@ test('Discovery routes, SSR multilingual pages, API endpoints, and XSS protectio
       assert.ok(html.includes('>Polski</a>'));
       assert.ok(html.includes('>Русский</a>'));
       assert.ok(!/[\u{1F1E6}-\u{1F1FF}]/u.test(html), 'Must not include country flag emojis');
-      // No inline executable <script> tags (only ld+json, json, and external src="/js/app.js")
+      // No inline executable <script> tags (only ld+json, json, and external src="/js/{app,consent-tracking}.js")
       const scriptTags = [...html.matchAll(/<script\b([^>]*)>/gi)].map((m) => m[1]);
       for (const attrs of scriptTags) {
         const isData = /type=["']application\/(ld\+)?json["']/i.test(attrs);
-        const isExternal = /src=["']\/js\/app\.js(?:\?v=[0-9a-f]+)?["']/i.test(attrs);
+        const isExternal = /src=["']\/js\/(?:app|consent-tracking)\.js(?:\?v=[0-9a-f]+)?["']/i.test(attrs);
         assert.ok(isData || isExternal, `Unexpected script tag attributes: ${attrs}`);
       }
     }
@@ -743,7 +748,7 @@ test('Winter visual UX, animated bus strip, AI/DI guide (/lt/ai), /skill.md, and
   const scriptTags = [...homeHtml.matchAll(/<script\b([^>]*)>/gi)].map((m) => m[1]);
   for (const attrs of scriptTags) {
     assert.ok(
-      /type=["']application\/(ld\+)?json["']/i.test(attrs) || /src=["']\/js\/app\.js(?:\?v=[0-9a-f]+)?["']/i.test(attrs),
+      /type=["']application\/(ld\+)?json["']/i.test(attrs) || /src=["']\/js\/(?:app|consent-tracking)\.js(?:\?v=[0-9a-f]+)?["']/i.test(attrs),
       `Unexpected inline script on homepage: ${attrs}`,
     );
   }
@@ -950,7 +955,7 @@ test('Expandable/collapsible top announcement carousel replaces permanent close 
 
   // Zero inline scripts
   for (const m of multiHtml.matchAll(/<script\b([^>]*)>/gi)) {
-    assert.ok(/application\/(ld\+)?json|src="\/js\/app\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script: ${m[1]}`);
+    assert.ok(/application\/(ld\+)?json|src="\/js\/(?:app|consent-tracking)\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script: ${m[1]}`);
   }
 
   // 3. /lt/alerts cards include id="alert-<slug>" anchors for carousel deep links
@@ -1034,7 +1039,7 @@ test('Contacts page, legacy vrap.lt redirects, and all 13 adapted original info 
     assert.ok(html.includes('id="vrap-page-data"'));
     assert.ok(html.includes(`href="/${lang}/contacts"`));
     for (const m of html.matchAll(/<script\b([^>]*)>/gi)) {
-      assert.ok(/application\/(ld\+)?json|src="\/js\/app\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script: ${m[1]}`);
+      assert.ok(/application\/(ld\+)?json|src="\/js\/(?:app|consent-tracking)\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script: ${m[1]}`);
     }
   }
 
@@ -1080,7 +1085,7 @@ test('Contacts page, legacy vrap.lt redirects, and all 13 adapted original info 
     const html = await res.text();
     assert.ok(html.includes('site-footer__directory'));
     for (const m of html.matchAll(/<script\b([^>]*)>/gi)) {
-      assert.ok(/application\/(ld\+)?json|src="\/js\/app\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script on ${slug}: ${m[1]}`);
+      assert.ok(/application\/(ld\+)?json|src="\/js\/(?:app|consent-tracking)\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script on ${slug}: ${m[1]}`);
     }
     if (slug === 'autobusu-nuoma') {
       assert.ok(html.includes('SETRA 315'));
@@ -1404,7 +1409,7 @@ test('PWA manifest, service worker, offline shell, localized EN footer, walkRadi
   assert.ok(planHtml.includes('js-focus-stop-map'));
   // Still zero inline scripts
   for (const m of planHtml.matchAll(/<script\b([^>]*)>/gi)) {
-    assert.ok(/application\/(ld\+)?json|src="\/js\/app\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script: ${m[1]}`);
+    assert.ok(/application\/(ld\+)?json|src="\/js\/(?:app|consent-tracking)\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script: ${m[1]}`);
   }
 });
 
@@ -1740,4 +1745,78 @@ test('Enriched alerts & routes expose direct timetable links, Before/After maps,
 
   const route232Html = await (await fetch(`${srv.baseUrl}/lt/route/232`)).text();
   assert.ok(route232Html.includes('"hasBeforeAfterDiff":true'), 'Expected Before/After diff flag in route 232 pageData');
+});
+
+test('SEO/GEO metadata, WCAG captions & focusable tables, IndexNow, CSP & GDPR/GPC consent shell', async (t) => {
+  const db = createSeededDb();
+  const sampleKey = '32f70fa38a94cf5dd86598f16922fd33';
+  const syntheticPhKey = 'phc_' + 'ab12'.repeat(8);
+  const trackingConfig = {
+    gtmId: 'GTM-TEST999',
+    ga4Id: 'G-TEST99999',
+    matomoUrl: 'https://analytics.mainstreampro.cloud',
+    matomoSiteId: '16',
+    posthogHost: 'https://analytics.mainstreampro.cloud/ph',
+    posthogKey: syntheticPhKey,
+    clarityId: 'claritytest1',
+    gscVerification: 'gsc_token_sample_1234567890',
+    bingVerification: 'BINGTOKENSAMPLE123456',
+    indexNowKey: sampleKey,
+    enabled: true,
+  };
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site', trackingConfig });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  const homeRes = await fetch(`${srv.baseUrl}/lt/`);
+  assert.equal(homeRes.status, 200);
+  const csp = homeRes.headers.get('content-security-policy') || '';
+  assert.ok(csp.includes('https://analytics.mainstreampro.cloud'), 'CSP must allow Matomo & PostHog host');
+  assert.ok(csp.includes('https://www.googletagmanager.com'), 'CSP must allow GTM');
+  assert.ok(csp.includes('https://www.clarity.ms'), 'CSP must allow Clarity');
+  assert.equal(homeRes.headers.get('x-frame-options'), 'DENY');
+  assert.match(homeRes.headers.get('permissions-policy') || '', /geolocation=\(self\)/);
+
+  const homeHtml = await homeRes.text();
+  assert.match(homeHtml, /name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"/);
+  assert.match(homeHtml, /name="google-site-verification" content="gsc_token_sample_1234567890"/);
+  assert.match(homeHtml, /name="msvalidate\.01" content="BINGTOKENSAMPLE123456"/);
+  assert.match(homeHtml, /property="og:image" content="https:\/\/vrap\.mpro\.site\/assets\/og-share\.png"/);
+  assert.match(homeHtml, /name="twitter:card" content="summary_large_image"/);
+  assert.match(homeHtml, /<link rel="preload" as="image" href="\/assets\/winter-bus-hero\.webp"/);
+  assert.match(homeHtml, /<source srcset="\/assets\/vrap-logo\.webp" type="image\/webp">/);
+  assert.match(homeHtml, /id="vrap-cookie-consent"/);
+  assert.match(homeHtml, /id="vrap-consent-reopen"/);
+  // Pre-ticked non-essential checkboxes are forbidden
+  assert.match(homeHtml, /<input type="checkbox" id="vrap-consent-functional">/);
+  assert.match(homeHtml, /<input type="checkbox" id="vrap-consent-analytics">/);
+  assert.match(homeHtml, /<input type="checkbox" id="vrap-consent-marketing">/);
+  assert.ok(!/id="vrap-consent-(?:functional|analytics|marketing)"[^>]*checked/i.test(homeHtml));
+
+  // Sec-GPC: 1 sets data-gpc="1" on root <html>
+  const gpcRes = await fetch(`${srv.baseUrl}/lt/`, { headers: { 'Sec-GPC': '1' } });
+  const gpcHtml = await gpcRes.text();
+  assert.match(gpcHtml, /<html lang="lt" data-gpc="1">/);
+
+  // IndexNow verification route serves exact key text/plain
+  const inRes = await fetch(`${srv.baseUrl}/${sampleKey}.txt`);
+  assert.equal(inRes.status, 200);
+  assert.equal(await inRes.text(), sampleKey);
+
+  // Sitemap carries <lastmod> dates
+  const smXml = await (await fetch(`${srv.baseUrl}/sitemap.xml`)).text();
+  assert.match(smXml, /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+
+  // Info page has video <track>, transcript, VideoObject, and keyboard-focusable .table-scroll
+  const infoHtml = await (await fetch(`${srv.baseUrl}/lt/info`)).text();
+  assert.match(infoHtml, /<track kind="captions" srclang="lt"/);
+  assert.match(infoHtml, /<track kind="subtitles" srclang="en"/);
+  assert.match(infoHtml, /class="video-transcript"/);
+  assert.match(infoHtml, /"@type":"VideoObject"/);
+  assert.match(infoHtml, /<div class="card table-scroll" tabindex="0" role="region"/);
 });
