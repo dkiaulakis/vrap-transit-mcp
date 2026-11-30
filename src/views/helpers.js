@@ -1,5 +1,6 @@
 import sanitizeHtml from 'sanitize-html';
 import { t } from '../i18n/index.js';
+import { renderExpandSvg } from './illustrations.js';
 
 const ALLOWED_TAGS = [
   'h2', 'h3', 'h4', 'p', 'br', 'hr',
@@ -160,7 +161,7 @@ export function contrastTextForHex(hexColor) {
 
 /** Shared button rendering for expanding/reducing the interactive MapLibre shell across all map views. */
 export function renderExpandMapButton(expandLabel) {
-  return `<button type="button" id="expand-map-btn" class="btn btn--secondary btn--sm" data-expand-map aria-pressed="false" aria-controls="planner-map-shell">⤢ ${escapeHtml(expandLabel)}</button>`;
+  return `<button type="button" id="expand-map-btn" class="btn btn--secondary btn--sm" data-expand-map aria-pressed="false" aria-controls="planner-map-shell" aria-label="${escapeHtml(expandLabel)}" title="${escapeHtml(expandLabel)}"><span class="expand-map-btn__icon" aria-hidden="true">${renderExpandSvg('ui-icon')}</span><span class="btn-label-desktop">${escapeHtml(expandLabel)}</span></button>`;
 }
 
 /** Render concise Before -> After scannable change pills/items on alert cards and route notices. */

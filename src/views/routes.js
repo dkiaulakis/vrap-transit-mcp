@@ -452,6 +452,7 @@ export function renderStopDetailPage({
         <span class="map-legend__item"><span class="map-legend__dot map-legend__dot--current" aria-hidden="true"></span>${escapeHtml(t(lang, 'routes.legendCurrent'))}</span>
         <span class="map-legend__item"><span class="map-legend__dot map-legend__dot--same" aria-hidden="true"></span>${escapeHtml(t(lang, 'routes.legendSameName'))}</span>
         <span class="map-legend__item"><span class="map-legend__dot map-legend__dot--nearby" aria-hidden="true"></span>${escapeHtml(t(lang, 'routes.legendNearby'))}</span>
+        <span class="map-legend__item"><span class="map-legend__arrow" aria-hidden="true">➤</span>${escapeHtml(t(lang, 'planner.mapLegendDirection'))}</span>
       </div>
       <p class="muted-note map-shell__meta">${escapeHtml(t(lang, 'planner.mapAttributionNote'))} · <span class="tabular-nums">${escapeHtml(stop.stop_lat.toFixed(5))}, ${escapeHtml(stop.stop_lon.toFixed(5))}</span></p>
     </section>

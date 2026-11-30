@@ -3,10 +3,13 @@ import { normalizeWalkRadiusM } from '../services/plannerEngine.js';
 import { contrastTextForHex, escapeHtml, formatEur, pickCorridorTitle, renderExpandMapButton } from './helpers.js';
 import {
   renderArrowRightSvg,
+  renderCloseSvg,
   renderExternalArrowSvg,
+  renderMapPinSvg,
   renderSnowflakeSvg,
   renderSparkleSvg,
   renderSwapArrowsSvg,
+  renderWalkSvg,
   renderWinterBusTrack,
 } from './illustrations.js';
 
@@ -208,9 +211,11 @@ function renderItineraryCard(lang, itin, index) {
   const lastBus = busLegs[busLegs.length - 1] || itin.legs[itin.legs.length - 1];
   const stopsSummary = firstBus && lastBus ? `${firstBus.fromName} → ${lastBus.toName}` : '';
   const walkTag = itin.boardingStopMeta?.isNearbyAlternate
-    ? `<span class="itinerary-card__walk-tag tabular-nums">· ${escapeHtml(itin.boardingStopMeta.distanceM ?? 0)} m (${escapeHtml(itin.boardingStopMeta.walkMinutes ?? 0)} ${escapeHtml(t(lang, 'planner.minsUnit'))})</span>`
+    ? `<span class="itinerary-card__walk-tag tabular-nums">${renderWalkSvg('ui-icon itinerary-card__walk-icon')}<span>${escapeHtml(itin.boardingStopMeta.distanceM ?? 0)} m (${escapeHtml(itin.boardingStopMeta.walkMinutes ?? 0)} ${escapeHtml(t(lang, 'planner.minsUnit'))})</span></span>`
     : '';
   const alertCount = (itin.alerts?.length || 0) + (itin.overrides?.length || 0);
+  const mapBtnLabel = `${t(lang, 'routes.viewOnMap')}${stopsSummary ? `: ${stopsSummary}` : ''}`;
+  const cardMapBtn = `<button type="button" class="btn itinerary-card__map-btn js-show-itinerary-map" data-itinerary-index="${index}" data-focus-board="1" aria-label="${escapeHtml(mapBtnLabel)}" title="${escapeHtml(mapBtnLabel)}">${renderMapPinSvg('itinerary-card__map-icon')}</button>`;
 
   return `<article class="card itinerary-card" data-itinerary-index="${index}">
     <header class="itinerary-card__scan-top">
@@ -227,10 +232,13 @@ function renderItineraryCard(lang, itin, index) {
     </header>
 
     <div class="itinerary-card__scan-route">
-      <div class="itinerary-card__routes">${routeBadges}</div>
-      ${stopsSummary ? `<span class="itinerary-card__stops-summary">${escapeHtml(stopsSummary)}</span>` : ''}
-      ${walkTag}
-      ${cityConnectorCardBadge}
+      <div class="itinerary-card__scan-main">
+        <div class="itinerary-card__routes">${routeBadges}</div>
+        ${stopsSummary ? `<span class="itinerary-card__stops-summary">${escapeHtml(stopsSummary)}</span>` : ''}
+        ${walkTag}
+        ${cityConnectorCardBadge}
+      </div>
+      ${cardMapBtn}
     </div>
 
     <details class="itinerary-details">
@@ -550,7 +558,7 @@ export function renderPlannerPage({
             <span>${escapeHtml(t(lang, 'planner.juduSchemaLink'))}</span>${renderExternalArrowSvg()}
           </a>
           ${renderExpandMapButton(t(lang, 'planner.mapExpand'))}
-          <button type="button" id="hide-map-btn" class="btn btn--ghost btn--sm">${escapeHtml(t(lang, 'planner.mapToggleHide'))}</button>
+          <button type="button" id="hide-map-btn" class="btn btn--ghost btn--sm" aria-label="${escapeHtml(t(lang, 'planner.mapToggleHide'))}" title="${escapeHtml(t(lang, 'planner.mapToggleHide'))}">${renderCloseSvg('ui-icon')}<span class="btn-label-desktop">${escapeHtml(t(lang, 'planner.mapToggleHide'))}</span></button>
         </div>
       </div>
       <div id="map-option-switcher" class="map-option-switcher" hidden></div>
@@ -566,6 +574,7 @@ export function renderPlannerPage({
         <span class="map-legend__item"><span class="map-legend__dot map-legend__dot--city" aria-hidden="true"></span>${escapeHtml(t(lang, 'planner.mapLegendCityBus'))}</span>
         <span class="map-legend__item"><span class="map-legend__dot map-legend__dot--trolleybus" aria-hidden="true"></span>${escapeHtml(t(lang, 'planner.mapLegendTrolleybus'))}</span>
         <span class="map-legend__item"><span class="map-legend__line--walk" aria-hidden="true"></span>${escapeHtml(t(lang, 'planner.mapLegendWalk'))}</span>
+        <span class="map-legend__item"><span class="map-legend__arrow" aria-hidden="true">➤</span>${escapeHtml(t(lang, 'planner.mapLegendDirection'))}</span>
       </div>
       <p class="muted-note map-shell__meta">${escapeHtml(t(lang, 'planner.mapAttributionNote'))}</p>
     </section>

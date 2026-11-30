@@ -634,17 +634,231 @@
     return box;
   }
 
-  function buildLabeledPinElement(shortLabel, titleText, variant = 'start') {
-    const pin = el('button', `map-label-pin map-label-pin--${variant}`);
-    pin.type = 'button';
-    const accessible = titleText ? `${shortLabel} ${titleText}` : shortLabel;
-    pin.dataset.pinHasVisibleText = '1';
-    pin.title = accessible;
-    pin.appendChild(el('span', 'map-label-pin__tag', shortLabel));
-    if (titleText) {
-      pin.append(' ', el('span', 'map-label-pin__name', titleText));
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  function createSvgNode(tag, attrs = {}) {
+    const node = document.createElementNS(SVG_NS, tag);
+    Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, String(v)));
+    return node;
+  }
+
+  function createMapIconSvg(kind = 'map-pin', className = 'ui-icon') {
+    const svg = createSvgNode('svg', {
+      class: className,
+      width: kind === 'walk' ? 14 : kind === 'map-pin' ? 18 : 16,
+      height: kind === 'walk' ? 14 : kind === 'map-pin' ? 18 : 16,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': kind === 'close' ? '2.2' : '2.1',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    });
+    if (kind === 'map-pin') {
+      svg.append(
+        createSvgNode('path', { d: 'M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z' }),
+        createSvgNode('circle', { cx: 12, cy: 10, r: 3 }),
+      );
+    } else if (kind === 'walk') {
+      svg.append(
+        createSvgNode('circle', { cx: 12, cy: 4.5, r: 1.8 }),
+        createSvgNode('path', { d: 'M9 11.5l3-2 2.5 2 2.5-.5' }),
+        createSvgNode('path', { d: 'M12 9.5v5l-2.5 6' }),
+        createSvgNode('path', { d: 'M12 14.5l3 2.5 1 3.5' }),
+      );
+    } else if (kind === 'expand') {
+      svg.append(
+        createSvgNode('polyline', { points: '15 3 21 3 21 9' }),
+        createSvgNode('polyline', { points: '9 21 3 21 3 15' }),
+        createSvgNode('line', { x1: 21, y1: 3, x2: 14, y2: 10 }),
+        createSvgNode('line', { x1: 3, y1: 21, x2: 10, y2: 14 }),
+      );
+    } else if (kind === 'close') {
+      svg.append(
+        createSvgNode('line', { x1: 18, y1: 6, x2: 6, y2: 18 }),
+        createSvgNode('line', { x1: 6, y1: 6, x2: 18, y2: 18 }),
+      );
     }
+    return svg;
+  }
+
+  function calcDistMeters(lat1, lon1, lat2, lon2) {
+    const aLat = Number(lat1);
+    const aLon = Number(lon1);
+    const bLat = Number(lat2);
+    const bLon = Number(lon2);
+    if (!Number.isFinite(aLat) || !Number.isFinite(aLon) || !Number.isFinite(bLat) || !Number.isFinite(bLon)) {
+      return Infinity;
+    }
+    const rLat = ((aLat + bLat) / 2) * (Math.PI / 180);
+    const dx = (bLon - aLon) * 111320 * Math.cos(rLat);
+    const dy = (bLat - aLat) * 110540;
+    return Math.hypot(dx, dy);
+  }
+
+  function calcBearingDeg(lat1, lon1, lat2, lon2) {
+    const aLat = Number(lat1);
+    const aLon = Number(lon1);
+    const bLat = Number(lat2);
+    const bLon = Number(lon2);
+    if (!Number.isFinite(aLat) || !Number.isFinite(aLon) || !Number.isFinite(bLat) || !Number.isFinite(bLon)) {
+      return null;
+    }
+    if (Math.abs(aLat - bLat) < 1e-7 && Math.abs(aLon - bLon) < 1e-7) return null;
+    const rad = Math.PI / 180;
+    const p1 = aLat * rad;
+    const p2 = bLat * rad;
+    const dl = (bLon - aLon) * rad;
+    const y = Math.sin(dl) * Math.cos(p2);
+    const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+    return (Math.round((((Math.atan2(y, x) * 180) / Math.PI) % 360 + 360) % 360)) % 360;
+  }
+
+  function bearingDiffDeg(a, b) {
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+    return Math.abs((((a - b + 540) % 360) + 360) % 360 - 180);
+  }
+
+  function computeLegDepartureBearing(leg) {
+    const coords = Array.isArray(leg?.shapeGeoJson?.coordinates) ? leg.shapeGeoJson.coordinates : [];
+    if (coords.length >= 2) {
+      const [lon0, lat0] = coords[0];
+      for (let i = 1; i < coords.length; i += 1) {
+        const [lonI, latI] = coords[i];
+        if (calcDistMeters(lat0, lon0, latI, lonI) >= 15 || i === coords.length - 1) {
+          const brg = calcBearingDeg(lat0, lon0, latI, lonI);
+          if (brg !== null) return brg;
+        }
+      }
+    }
+    const stops = Array.isArray(leg?.stops) ? leg.stops : [];
+    if (stops.length >= 2) {
+      for (let i = 1; i < stops.length; i += 1) {
+        const brg = calcBearingDeg(stops[0].lat, stops[0].lon, stops[i].lat, stops[i].lon);
+        if (brg !== null) return brg;
+      }
+    }
+    return null;
+  }
+
+  function computeLegArrivalBearing(leg) {
+    const coords = Array.isArray(leg?.shapeGeoJson?.coordinates) ? leg.shapeGeoJson.coordinates : [];
+    if (coords.length >= 2) {
+      const [lonEnd, latEnd] = coords[coords.length - 1];
+      for (let i = coords.length - 2; i >= 0; i -= 1) {
+        const [lonI, latI] = coords[i];
+        if (calcDistMeters(latI, lonI, latEnd, lonEnd) >= 15 || i === 0) {
+          const brg = calcBearingDeg(latI, lonI, latEnd, lonEnd);
+          if (brg !== null) return brg;
+        }
+      }
+    }
+    const stops = Array.isArray(leg?.stops) ? leg.stops : [];
+    if (stops.length >= 2) {
+      const endStop = stops[stops.length - 1];
+      for (let i = stops.length - 2; i >= 0; i -= 1) {
+        const brg = calcBearingDeg(stops[i].lat, stops[i].lon, endStop.lat, endStop.lon);
+        if (brg !== null) return brg;
+      }
+    }
+    return null;
+  }
+
+  function createDirectionChevronImage() {
+    const size = 24;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, size, size);
+    ctx.beginPath();
+    ctx.moveTo(6, 5);
+    ctx.lineTo(19, 12);
+    ctx.lineTo(6, 19);
+    ctx.lineTo(9.5, 12);
+    ctx.closePath();
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    return ctx.getImageData(0, 0, size, size);
+  }
+
+  function buildDirectionalPinElement({ badge = '', title = '', variant = 'start', bearingDeg = null, directionHint = '' }) {
+    const pin = el('button', `map-dir-pin map-dir-pin--${variant}`);
+    pin.type = 'button';
+    const labelParts = [title, directionHint].filter(Boolean);
+    const accessible = labelParts.length > 0 ? labelParts.join(' · ') : badge;
+    if (accessible) {
+      pin.setAttribute('aria-label', accessible);
+      pin.title = accessible;
+    }
+    if (bearingDeg !== null && Number.isFinite(Number(bearingDeg))) {
+      const deg = ((Math.round(Number(bearingDeg)) % 360) + 360) % 360;
+      pin.dataset.bearingDeg = String(deg);
+      const cone = el('span', 'map-dir-pin__cone', '');
+      cone.setAttribute('aria-hidden', 'true');
+      cone.style.transform = `rotate(${deg}deg)`;
+      const arrowSvg = createSvgNode('svg', {
+        class: 'map-dir-pin__arrow-svg',
+        width: 52,
+        height: 52,
+        viewBox: '0 0 52 52',
+        'aria-hidden': 'true',
+      });
+      arrowSvg.appendChild(
+        createSvgNode('path', {
+          d: 'M26 1 L35 16 L26 12.5 L17 16 Z',
+          fill: 'currentColor',
+          stroke: '#FFFFFF',
+          'stroke-width': '2.2',
+          'stroke-linejoin': 'round',
+        }),
+      );
+      cone.appendChild(arrowSvg);
+      pin.appendChild(cone);
+    }
+    pin.appendChild(el('span', 'map-dir-pin__dot', badge));
     return pin;
+  }
+
+  function dedupeNearbyMarkers(candidates, seedMarkers = []) {
+    const kept = [];
+    const seenCoords = seedMarkers
+      .filter((m) => Number.isFinite(Number(m.lat)) && Number.isFinite(Number(m.lon)))
+      .map((m) => ({
+        lat: Number(m.lat),
+        lon: Number(m.lon),
+        bearingDeg: Number.isFinite(Number(m.bearingDeg)) ? Number(m.bearingDeg) : null,
+      }));
+    for (const c of candidates) {
+      const lat = Number(c.lat);
+      const lon = Number(c.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const brg = Number.isFinite(Number(c.bearingDeg)) ? Number(c.bearingDeg) : null;
+      const isDupMirror = !c.alwaysKeep && seenCoords.some((k) => {
+        if (calcDistMeters(lat, lon, k.lat, k.lon) >= 25) return false;
+        if (brg === null || k.bearingDeg === null) return true;
+        return bearingDiffDeg(brg, k.bearingDeg) < 35;
+      });
+      if (isDupMirror) continue;
+      kept.push(c);
+      seenCoords.push({ lat, lon, bearingDeg: brg });
+    }
+    return kept;
+  }
+
+  function buildLabeledPinElement(shortLabel, titleText, variant = 'start', bearingDeg = null) {
+    return buildDirectionalPinElement({
+      badge: shortLabel,
+      title: titleText,
+      variant,
+      bearingDeg,
+    });
   }
 
   function buildStopPopupDom(s) {
@@ -734,8 +948,10 @@
         center: initCenter,
         zoom: initZoom,
         maxBounds: VILNIUS_BOUNDS,
+        attributionControl: false,
       });
-      mapInstance.addControl(new window.maplibregl.NavigationControl(), 'top-right');
+      mapInstance.addControl(new window.maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+      mapInstance.addControl(new window.maplibregl.NavigationControl({ showCompass: true }), 'top-right');
       await new Promise((res) => mapInstance.on('load', res));
     }
 
@@ -810,6 +1026,24 @@
           'line-color': ['coalesce', ['get', 'color'], '#0E4D44'],
           'line-width': 5,
           'line-opacity': 0.95,
+        },
+      });
+      if (!mapInstance.hasImage('vrap-dir-chevron')) {
+        const chevronImg = createDirectionChevronImage();
+        if (chevronImg) mapInstance.addImage('vrap-dir-chevron', chevronImg);
+      }
+      mapInstance.addLayer({
+        id: 'vrap-route-arrows-layer',
+        type: 'symbol',
+        source: sourceId,
+        filter: ['all', ['!=', ['get', 'kind'], 'walk'], ['!=', ['get', 'kind'], 'before']],
+        layout: {
+          'symbol-placement': 'line',
+          'symbol-spacing': 72,
+          'icon-image': 'vrap-dir-chevron',
+          'icon-size': 0.72,
+          'icon-allow-overlap': true,
+          'icon-rotation-alignment': 'map',
         },
       });
       mapInstance.addLayer({
@@ -952,6 +1186,16 @@
     mapInstance.resize();
   }
 
+  function setActiveFocusButton(activeId) {
+    ['map-focus-board', 'map-focus-nearby', 'map-focus-route', 'map-focus-dest'].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      const isAct = id === activeId;
+      btn.classList.toggle('is-active', isAct);
+      btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+    });
+  }
+
   function renderItineraryOptionSwitcher(activeIdx) {
     const switcher = document.getElementById('map-option-switcher');
     const total = Array.isArray(pageData.itineraries) ? pageData.itineraries.length : 0;
@@ -962,14 +1206,20 @@
       return;
     }
     pageData.itineraries.forEach((it, idx) => {
+      const fullTitle = `${tr('mapOptionLabel', 'Option {num}', { num: idx + 1 })} (${it.departureHm}→${it.arrivalHm})`;
       const btn = el(
         'button',
         `map-option-btn${idx === activeIdx ? ' is-active' : ''}`,
-        `${tr('mapOptionLabel', 'Option {num}', { num: idx + 1 })} (${it.departureHm}→${it.arrivalHm})`,
+        `#${idx + 1} · ${it.departureHm}`,
       );
       btn.type = 'button';
+      btn.title = fullTitle;
+      btn.setAttribute('aria-label', fullTitle);
       btn.setAttribute('aria-pressed', idx === activeIdx ? 'true' : 'false');
-      btn.addEventListener('click', () => renderItineraryOnMap(idx));
+      btn.addEventListener('click', () => {
+        renderItineraryOnMap(idx);
+        setActiveFocusButton('map-focus-route');
+      });
       switcher.appendChild(btn);
     });
     switcher.hidden = false;
@@ -994,19 +1244,37 @@
     const centerLat = Number(fromMeta?.lat ?? validNearby[0].lat);
     const centerLon = Number(fromMeta?.lon ?? validNearby[0].lon);
     const effRadius = Number(pageData.walkRadiusM) === 0 ? 1000 : Number(pageData.walkRadiusM || 1000);
-    const markers = validNearby.map((s) => ({
+    const deduped = dedupeNearbyMarkers(
+      validNearby.map((s) => ({
+        lat: Number(s.lat),
+        lon: Number(s.lon),
+        bearingDeg: s.bearingDeg ?? null,
+        alwaysKeep: Boolean(s.isSelected),
+        raw: s,
+      })),
+    );
+    const markers = deduped.map(({ raw: s }) => ({
       lat: s.lat,
       lon: s.lon,
       stopId: s.stopId,
       role: s.isSelected ? 'board' : 'nearby',
+      bearingDeg: s.bearingDeg ?? null,
+      anchor: 'center',
       label: s.stopName,
-      htmlElement: buildLabeledPinElement(s.isSelected ? 'A' : `${s.distanceM ?? 0}m`, s.stopName, s.isSelected ? 'start' : 'nearby'),
+      htmlElement: buildDirectionalPinElement({
+        badge: s.isSelected ? 'A' : '',
+        title: s.stopName,
+        variant: s.isSelected ? 'start' : 'nearby',
+        bearingDeg: s.bearingDeg ?? null,
+        directionHint: s.directionSummary || (s.nextStopName ? `→ ${s.nextStopName}` : ''),
+      }),
       popupDom: buildStopPopupDom(s),
     }));
     currentMapState.board = validNearby[0] ? { lat: Number(validNearby[0].lat), lon: Number(validNearby[0].lon) } : null;
     currentMapState.dest = null;
-    currentMapState.nearby = validNearby.map((s) => ({ lat: Number(s.lat), lon: Number(s.lon) }));
+    currentMapState.nearby = deduped.map(({ lat, lon, raw: s }) => ({ lat, lon, stopId: s.stopId }));
     syncFocusBarVisibility(true);
+    setActiveFocusButton('map-focus-nearby');
     if (summaryEl) summaryEl.textContent = fromMeta?.label || validNearby[0]?.stopName || '';
     return ensureMapAndRender(
       { type: 'FeatureCollection', features: [] },
@@ -1105,24 +1373,36 @@
     currentMapState.nearby = [];
 
     let firstStopId = '';
+    const nearbyById = new Map(nearby.filter((n) => n && n.stopId).map((n) => [n.stopId, n]));
+    const primarySeeds = [];
     if (transitLegs.length > 0) {
-      const firstStop = transitLegs[0].stops?.[0];
+      const firstLeg = transitLegs[0];
+      const firstStop = firstLeg.stops?.[0];
       const lastLeg = transitLegs[transitLegs.length - 1];
       const lastStop = lastLeg.stops?.[lastLeg.stops.length - 1];
       if (firstStop && Number.isFinite(firstStop.lat) && Number.isFinite(firstStop.lon)) {
-        firstStopId = firstStop.stopId || transitLegs[0].fromStopId || '';
-        currentMapState.board = { lat: firstStop.lat, lon: firstStop.lon, stopId: firstStopId };
+        firstStopId = firstStop.stopId || firstLeg.fromStopId || '';
+        const boardBearing = computeLegDepartureBearing(firstLeg) ?? nearbyById.get(firstStopId)?.bearingDeg ?? null;
+        currentMapState.board = { lat: firstStop.lat, lon: firstStop.lon, stopId: firstStopId, bearingDeg: boardBearing };
         const boardMk = {
           lat: firstStop.lat,
           lon: firstStop.lon,
           stopId: firstStopId,
           role: 'board',
+          bearingDeg: boardBearing,
+          anchor: 'center',
           label: firstStop.stopName,
-          htmlElement: buildLabeledPinElement('A', firstStop.stopName, 'start'),
+          htmlElement: buildDirectionalPinElement({
+            badge: 'A',
+            title: firstStop.stopName,
+            variant: 'start',
+            bearingDeg: boardBearing,
+            directionHint: firstLeg.tripHeadsign ? `→ ${firstLeg.tripHeadsign}` : '',
+          }),
           popupDom: buildJourneyMarkerDom(
             tr('mapStartLabel', 'Start'),
             firstStop.stopName,
-            `${transitLegs[0].departureHm} · ${transitLegs[0].routeShortName}`,
+            `${firstLeg.departureHm} · ${firstLeg.routeShortName}${firstLeg.tripHeadsign ? ` → ${firstLeg.tripHeadsign}` : ''}`,
             firstStop.lat,
             firstStop.lon,
             'start',
@@ -1130,18 +1410,28 @@
         };
         markers.push(boardMk);
         routeFitMarkers.push(boardMk);
+        primarySeeds.push(boardMk);
       }
       for (let tIdx = 0; tIdx < transitLegs.length - 1; tIdx += 1) {
         const curLast = transitLegs[tIdx].stops?.[transitLegs[tIdx].stops.length - 1];
         if (curLast && Number.isFinite(curLast.lat) && Number.isFinite(curLast.lon)) {
           const nextLeg = transitLegs[tIdx + 1];
+          const trBearing = computeLegDepartureBearing(nextLeg) ?? computeLegArrivalBearing(transitLegs[tIdx]);
           const trMk = {
             lat: curLast.lat,
             lon: curLast.lon,
             stopId: curLast.stopId || transitLegs[tIdx].toStopId || '',
             role: 'transfer',
+            bearingDeg: trBearing,
+            anchor: 'center',
             label: curLast.stopName,
-            htmlElement: buildLabeledPinElement('T', curLast.stopName, 'transfer'),
+            htmlElement: buildDirectionalPinElement({
+              badge: 'T',
+              title: curLast.stopName,
+              variant: 'transfer',
+              bearingDeg: trBearing,
+              directionHint: nextLeg.tripHeadsign ? `→ ${nextLeg.tripHeadsign}` : '',
+            }),
             popupDom: buildJourneyMarkerDom(
               tr('mapTransferLabel', 'Transfer'),
               curLast.stopName,
@@ -1153,18 +1443,27 @@
           };
           markers.push(trMk);
           routeFitMarkers.push(trMk);
+          primarySeeds.push(trMk);
         }
       }
       if (lastStop && Number.isFinite(lastStop.lat) && Number.isFinite(lastStop.lon)) {
         const endStopId = lastStop.stopId || lastLeg.toStopId || '';
-        currentMapState.dest = { lat: lastStop.lat, lon: lastStop.lon, stopId: endStopId };
+        const endBearing = computeLegArrivalBearing(lastLeg);
+        currentMapState.dest = { lat: lastStop.lat, lon: lastStop.lon, stopId: endStopId, bearingDeg: endBearing };
         const endMk = {
           lat: lastStop.lat,
           lon: lastStop.lon,
           stopId: endStopId,
           role: 'alight',
+          bearingDeg: endBearing,
+          anchor: 'center',
           label: lastStop.stopName,
-          htmlElement: buildLabeledPinElement('B', lastStop.stopName, 'end'),
+          htmlElement: buildDirectionalPinElement({
+            badge: 'B',
+            title: lastStop.stopName,
+            variant: 'end',
+            bearingDeg: endBearing,
+          }),
           popupDom: buildJourneyMarkerDom(
             tr('mapEndLabel', 'Destination'),
             lastStop.stopName,
@@ -1176,22 +1475,41 @@
         };
         markers.push(endMk);
         routeFitMarkers.push(endMk);
+        primarySeeds.push(endMk);
       }
     }
 
+    const nearbyCandidates = [];
     nearby.forEach((ns) => {
       const nLat = Number(ns.lat);
       const nLon = Number(ns.lon);
       if (!Number.isFinite(nLat) || !Number.isFinite(nLon)) return;
-      currentMapState.nearby.push({ lat: nLat, lon: nLon, stopId: ns.stopId });
       if (ns.stopId && ns.stopId === firstStopId) return;
+      nearbyCandidates.push({
+        lat: nLat,
+        lon: nLon,
+        bearingDeg: ns.bearingDeg ?? null,
+        raw: ns,
+      });
+    });
+
+    dedupeNearbyMarkers(nearbyCandidates, primarySeeds).forEach(({ lat: nLat, lon: nLon, raw: ns }) => {
+      currentMapState.nearby.push({ lat: nLat, lon: nLon, stopId: ns.stopId });
       markers.push({
         lat: nLat,
         lon: nLon,
         stopId: ns.stopId,
         role: 'nearby',
+        bearingDeg: ns.bearingDeg ?? null,
+        anchor: 'center',
         label: ns.stopName,
-        htmlElement: buildLabeledPinElement(`${ns.distanceM ?? 0}m`, ns.stopName, 'nearby'),
+        htmlElement: buildDirectionalPinElement({
+          badge: '',
+          title: `${ns.stopName} (${ns.distanceM ?? 0} m)`,
+          variant: 'nearby',
+          bearingDeg: ns.bearingDeg ?? null,
+          directionHint: ns.directionSummary || (ns.nextStopName ? `→ ${ns.nextStopName}` : ''),
+        }),
         popupDom: buildStopPopupDom(ns),
       });
     });
@@ -1205,6 +1523,7 @@
         : null;
 
     syncFocusBarVisibility(true);
+    setActiveFocusButton('map-focus-route');
     return ensureMapAndRender(
       { type: 'FeatureCollection', features },
       markers,
@@ -1248,33 +1567,60 @@
       mapShell.removeAttribute('aria-modal');
     }
     if (expandMapBtn) {
+      const label = next ? tr('mapReduce', 'Reduce') : tr('mapExpand', 'Expand map');
       expandMapBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
+      expandMapBtn.setAttribute('aria-label', label);
+      expandMapBtn.title = label;
       expandMapBtn.classList.toggle('btn--primary', next);
       expandMapBtn.classList.toggle('btn--secondary', !next);
-      expandMapBtn.textContent = next ? `✕ ${tr('mapReduce', 'Reduce')}` : `⤢ ${tr('mapExpand', 'Expand map')}`;
+      const iconHost = expandMapBtn.querySelector('.expand-map-btn__icon');
+      const labelHost = expandMapBtn.querySelector('.btn-label-desktop');
+      if (iconHost && labelHost) {
+        iconHost.replaceChildren(createMapIconSvg(next ? 'close' : 'expand', 'ui-icon'));
+        labelHost.textContent = label;
+      } else {
+        expandMapBtn.textContent = next ? `✕ ${label}` : `⤢ ${label}`;
+      }
     }
     scheduleMapResize();
   }
 
   function buildStopMapMarkers() {
-    const stops =
+    const rawStops =
       Array.isArray(pageData.nearbyStops) && pageData.nearbyStops.length > 0
         ? pageData.nearbyStops
         : pageData.stop
           ? [{ ...pageData.stop, isCurrent: true, isSameName: true, distanceM: 0 }]
           : [];
-    return stops.map((s) => {
+    const deduped = dedupeNearbyMarkers(
+      rawStops.map((s) => ({
+        lat: Number(s.stop_lat),
+        lon: Number(s.stop_lon),
+        bearingDeg: s.bearingDeg ?? null,
+        alwaysKeep: Boolean(s.isCurrent),
+        raw: s,
+      })),
+    );
+    return deduped.map(({ raw: s }) => {
       const variant = s.isCurrent ? 'end' : s.isSameName ? 'start' : 'nearby';
-      const tag = s.isCurrent ? '★' : s.isSameName ? '⇄' : `${s.distanceM ?? 0}m`;
+      const tag = s.isCurrent ? '★' : s.isSameName ? '⇄' : '';
       return {
         lat: s.stop_lat,
         lon: s.stop_lon,
         stopId: s.stop_id,
         role: s.isCurrent ? 'current' : 'nearby',
+        bearingDeg: s.bearingDeg ?? null,
+        anchor: 'center',
         distanceM: s.distanceM ?? 0,
         label: s.stop_name,
-        htmlElement: buildLabeledPinElement(tag, s.stop_name, variant),
-        openPopup: Boolean(s.isCurrent && window.innerWidth >= 768),
+        htmlElement: buildDirectionalPinElement({
+          badge: tag,
+          title: s.stop_name,
+          variant,
+          bearingDeg: s.bearingDeg ?? null,
+          directionHint: s.directionSummary || (s.nextStopName ? `→ ${s.nextStopName}` : ''),
+        }),
+        openPopup: false,
         popupDom: buildStopPopupDom(s),
       };
     });
@@ -1519,7 +1865,16 @@
     return renderItineraryOnMap(0);
   }
 
-  async function focusStopOnMap({ lat, lon, stopId, stopName, itineraryIndex }) {
+  async function focusStopOnMap({
+    lat,
+    lon,
+    stopId,
+    stopName,
+    itineraryIndex,
+    zoom = 16.5,
+    openPopup = false,
+    focusButtonId = '',
+  }) {
     const numLat = Number(lat);
     const numLon = Number(lon);
     if (!Number.isFinite(numLat) || !Number.isFinite(numLon)) return;
@@ -1531,8 +1886,9 @@
       await openContextMap(false);
     }
     if (!mapInstance) return;
+    if (focusButtonId) setActiveFocusButton(focusButtonId);
     mapShell?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    mapInstance.flyTo({ center: [numLon, numLat], zoom: 16.5, duration: 500 });
+    mapInstance.flyTo({ center: [numLon, numLat], zoom, duration: 500 });
 
     if (activeTempPopup) {
       activeTempPopup.remove();
@@ -1544,6 +1900,7 @@
       if (pop && pop.isOpen()) pop.remove();
       if (!matched && stopId && meta.stopId === stopId) matched = meta;
     }
+    if (!openPopup) return;
     if (!matched) {
       matched = activeMarkerMeta.find(
         (m) => Math.abs(m.lat - numLat) < 0.00025 && Math.abs(m.lon - numLon) < 0.00025,
@@ -1629,12 +1986,22 @@
 
   document.getElementById('map-focus-board')?.addEventListener('click', () => {
     if (currentMapState.board) {
-      focusStopOnMap({ ...currentMapState.board, itineraryIndex: currentRenderedItineraryIdx });
+      focusStopOnMap({
+        ...currentMapState.board,
+        itineraryIndex: currentRenderedItineraryIdx,
+        zoom: 16.8,
+        focusButtonId: 'map-focus-board',
+      });
     }
   });
   document.getElementById('map-focus-dest')?.addEventListener('click', () => {
     if (currentMapState.dest) {
-      focusStopOnMap({ ...currentMapState.dest, itineraryIndex: currentRenderedItineraryIdx });
+      focusStopOnMap({
+        ...currentMapState.dest,
+        itineraryIndex: currentRenderedItineraryIdx,
+        zoom: 16.8,
+        focusButtonId: 'map-focus-dest',
+      });
     }
   });
   document.getElementById('map-focus-nearby')?.addEventListener('click', () => {
@@ -1646,10 +2013,12 @@
     const b = new window.maplibregl.LngLatBounds();
     pts.forEach((p) => b.extend([p.lon, p.lat]));
     mapInstance.fitBounds(b, { padding: 54, maxZoom: 15.5 });
+    setActiveFocusButton('map-focus-nearby');
   });
   document.getElementById('map-focus-route')?.addEventListener('click', () => {
     if (mapInstance && currentMapState.routeBounds) {
       mapInstance.fitBounds(currentMapState.routeBounds, { padding: 48, maxZoom: 14.5 });
+      setActiveFocusButton('map-focus-route');
     }
   });
 
@@ -1704,8 +2073,21 @@
     const btn = ev.target.closest('.js-show-itinerary-map');
     if (btn) {
       const idx = Number.parseInt(btn.dataset.itineraryIndex || '0', 10) || 0;
-      renderItineraryOnMap(idx);
-      mapShell?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const focusBoard = btn.dataset.focusBoard === '1';
+      renderItineraryOnMap(idx).then(() => {
+        if (focusBoard && currentMapState.board) {
+          focusStopOnMap({
+            ...currentMapState.board,
+            itineraryIndex: idx,
+            zoom: 16.8,
+            openPopup: false,
+            focusButtonId: 'map-focus-board',
+          });
+        } else {
+          setActiveFocusButton('map-focus-route');
+          mapShell?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
     }
   });
 
@@ -1793,6 +2175,7 @@
     const firstBus = busLegs[0] || (itin.legs && itin.legs[0]);
     const lastBus = busLegs[busLegs.length - 1] || (itin.legs && itin.legs[itin.legs.length - 1]);
     const scanRoute = el('div', 'itinerary-card__scan-route');
+    const scanMain = el('div', 'itinerary-card__scan-main');
     const routesStrip = el('div', 'itinerary-card__routes');
     busLegs.forEach((l, bIdx) => {
       if (bIdx > 0) routesStrip.appendChild(el('span', 'route-arrow', '→'));
@@ -1802,22 +2185,31 @@
       pill.style.color = contrastTextForHex(bg);
       routesStrip.appendChild(pill);
     });
-    scanRoute.appendChild(routesStrip);
-    if (firstBus && lastBus) {
-      scanRoute.appendChild(el('span', 'itinerary-card__stops-summary', `${firstBus.fromName} → ${lastBus.toName}`));
+    scanMain.appendChild(routesStrip);
+    const stopsSummaryText = firstBus && lastBus ? `${firstBus.fromName} → ${lastBus.toName}` : '';
+    if (stopsSummaryText) {
+      scanMain.appendChild(el('span', 'itinerary-card__stops-summary', stopsSummaryText));
     }
     if (itin.boardingStopMeta?.isNearbyAlternate) {
-      scanRoute.appendChild(
-        el(
-          'span',
-          'itinerary-card__walk-tag tabular-nums',
-          `· ${itin.boardingStopMeta.distanceM ?? 0} m (${itin.boardingStopMeta.walkMinutes ?? 0} ${minsUnit})`,
-        ),
+      const walkSpan = el('span', 'itinerary-card__walk-tag tabular-nums', '');
+      walkSpan.append(
+        createMapIconSvg('walk', 'ui-icon itinerary-card__walk-icon'),
+        el('span', '', `${itin.boardingStopMeta.distanceM ?? 0} m (${itin.boardingStopMeta.walkMinutes ?? 0} ${minsUnit})`),
       );
+      scanMain.appendChild(walkSpan);
     }
     if (itin.includesCityConnector) {
-      scanRoute.appendChild(el('span', 'badge badge--city-connector', tr('cityConnectorBadge', 'Vilnius City (JUDU)')));
+      scanMain.appendChild(el('span', 'badge badge--city-connector', tr('cityConnectorBadge', 'Vilnius City (JUDU)')));
     }
+    const cardMapBtnLabel = `${tr('viewOnMap', 'Map')}${stopsSummaryText ? `: ${stopsSummaryText}` : ''}`;
+    const cardMapBtn = el('button', 'btn itinerary-card__map-btn js-show-itinerary-map', '');
+    cardMapBtn.type = 'button';
+    cardMapBtn.dataset.itineraryIndex = String(idx);
+    cardMapBtn.dataset.focusBoard = '1';
+    cardMapBtn.setAttribute('aria-label', cardMapBtnLabel);
+    cardMapBtn.title = cardMapBtnLabel;
+    cardMapBtn.appendChild(createMapIconSvg('map-pin', 'itinerary-card__map-icon'));
+    scanRoute.append(scanMain, cardMapBtn);
 
     const legList = el('ol', 'leg-list');
     itin.legs.forEach((leg) => {
@@ -2171,6 +2563,10 @@
         renderNearbyStopsPanelDom(pageData.nearbyOriginStops, data);
 
         resultsEl.replaceChildren();
+        document.querySelector('.hero-planner')?.classList.toggle(
+          'hero-planner--has-results',
+          Boolean(data.ok && data.itineraries && data.itineraries.length > 0),
+        );
         if (!data.ok || !data.itineraries || data.itineraries.length === 0) {
           const empty = el('div', 'card empty-state');
           empty.appendChild(el('h2', '', tr('noRoutesTitle', 'No routes found')));

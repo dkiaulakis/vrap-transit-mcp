@@ -14,6 +14,7 @@ import {
   generateSyntheticRefCode,
 } from '../services/formSpamShield.js';
 import { formatSecToHm, getVilniusNow, haversineKm, naturalRouteSort, normalizeText, parseShapeCoords } from '../utils/normalize.js';
+import { computeStopBearings } from '../utils/geo.js';
 import { generateQrSvg } from '../views/qr.js';
 
 export function parseViaInput(rawVia, rawStopovers) {
@@ -311,8 +312,10 @@ function buildNearbyStopsData(db, stop, siblings) {
     if (concise && !entry.dirs.includes(concise)) entry.dirs.push(concise);
   }
 
+  const bearingsMap = computeStopBearings(db, ids);
   return ordered.map((s) => {
     const info = byStop.get(s.stop_id);
+    const bearingInfo = bearingsMap.get(s.stop_id);
     const routes = info
       ? Array.from(info.routeSet)
           .map((r) => ({ route_short_name: r }))
@@ -334,6 +337,8 @@ function buildNearbyStopsData(db, stop, siblings) {
       isSameName: s.isSameName,
       routes,
       directionSummary,
+      bearingDeg: bearingInfo ? bearingInfo.bearingDeg : null,
+      nextStopName: bearingInfo?.nextStopName || null,
     };
   });
 }
@@ -355,6 +360,12 @@ export function getStopDetailData(db, stopId, dateParam) {
   if (currentMeta) {
     stop.routes = currentMeta.routes;
     stop.directionSummary = currentMeta.directionSummary;
+    stop.bearingDeg = currentMeta.bearingDeg;
+    stop.nextStopName = currentMeta.nextStopName;
+  } else {
+    const bearingInfo = computeStopBearings(db, [stop.stop_id]).get(stop.stop_id);
+    stop.bearingDeg = bearingInfo ? bearingInfo.bearingDeg : null;
+    stop.nextStopName = bearingInfo?.nextStopName || null;
   }
 
   const now = getVilniusNow();

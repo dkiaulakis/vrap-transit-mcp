@@ -7,6 +7,7 @@ import {
   haversineKm,
   getVilniusNow
 } from '../utils/normalize.js';
+import { computeStopBearings } from '../utils/geo.js';
 import { matchRouteAnnouncements } from './announcementMatcher.js';
 import {
   buildCoordPlaceId,
@@ -1976,10 +1977,14 @@ function buildNearbyOriginStops(db, fromPlace, activeServices, targetSec, walkRa
     }
   }
 
+  const bearingsMap = computeStopBearings(db, stopIds);
   for (const c of candidates) {
     c.routes = Array.from(routeSets.get(c.stopId) || []).sort(naturalRouteSort).slice(0, 8);
     const dirs = dirsMap.get(c.stopId) || [];
     c.directionSummary = dirs.length > 0 ? `→ ${dirs.slice(0, 3).join(', ')}` : '';
+    const bearingInfo = bearingsMap.get(c.stopId);
+    c.bearingDeg = bearingInfo ? bearingInfo.bearingDeg : null;
+    c.nextStopName = bearingInfo?.nextStopName || null;
     c.nextDepartures = (rawUpcoming.get(c.stopId) || []).map(({ tripId: _t, stopSeq: _s, departureSec: _ds, ...rest }) => rest);
     byStop.set(c.stopId, c);
   }

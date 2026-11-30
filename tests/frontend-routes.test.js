@@ -582,6 +582,15 @@ test('Intermodal JUDU connector catalog separation, SSR badges, pageData.i18n, a
   assert.ok(detailsMatch && !/\bopen\b/.test(detailsMatch[0]), 'Itinerary <details class="itinerary-details"> must render collapsed by default');
   assert.match(ssrPlannerHtml, /class="leg-guidance"/);
   assert.match(ssrPlannerHtml, /class="judu-guidance-box"/);
+  assert.match(
+    ssrPlannerHtml,
+    /<button[^>]*class="[^"]*\bitinerary-card__map-btn\b[^"]*\bjs-show-itinerary-map\b[^"]*"[^>]*data-focus-board="1"[^>]*aria-label="[^"]+"[^>]*>[\s\S]*?<svg\b/,
+    'SSR planner result card must render 1-tap visual Map Icon button with data-focus-board="1"',
+  );
+  assert.ok(
+    !/itinerary-card__walk-tag[^>]*>\s*·/.test(ssrPlannerHtml),
+    'Walk tag should render crisp inline icon rather than a stray leading dot',
+  );
   const juduLinkMatch = ssrPlannerHtml.match(/<a class="judu-schema-link"[^>]*>/);
   assert.ok(juduLinkMatch && juduLinkMatch[0].includes('target="_blank"') && juduLinkMatch[0].includes('noopener noreferrer'));
 

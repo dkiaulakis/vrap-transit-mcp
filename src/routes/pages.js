@@ -683,6 +683,7 @@ export function createPagesRouter(db, opts = {}) {
             alertsCompact: t(lang, 'planner.alertsCompact'),
             mapToggleShow: t(lang, 'planner.mapToggleShow'),
             mapToggleHide: t(lang, 'planner.mapToggleHide'),
+            mapLegendDirection: t(lang, 'planner.mapLegendDirection'),
             mapExpand: t(lang, 'planner.mapExpand'),
             mapReduce: t(lang, 'planner.mapReduce'),
             openExternalMap: t(lang, 'routes.openExternalMap'),
@@ -861,6 +862,7 @@ export function createPagesRouter(db, opts = {}) {
         i18n: {
           mapToggleShow: t(lang, 'planner.mapToggleShow'),
           mapToggleHide: t(lang, 'planner.mapToggleHide'),
+          mapLegendDirection: t(lang, 'planner.mapLegendDirection'),
           mapExpand: t(lang, 'planner.mapExpand'),
           mapReduce: t(lang, 'planner.mapReduce'),
           mapStartLabel: t(lang, 'planner.mapStartLabel'),
@@ -958,6 +960,7 @@ export function createPagesRouter(db, opts = {}) {
           alertsCompact: t(lang, 'planner.alertsCompact'),
           mapToggleShow: t(lang, 'planner.mapToggleShow'),
           mapToggleHide: t(lang, 'planner.mapToggleHide'),
+          mapLegendDirection: t(lang, 'planner.mapLegendDirection'),
           mapExpand: t(lang, 'planner.mapExpand'),
           mapReduce: t(lang, 'planner.mapReduce'),
           openExternalMap: t(lang, 'routes.openExternalMap'),
@@ -1037,6 +1040,7 @@ export function createPagesRouter(db, opts = {}) {
         i18n: {
           mapToggleShow: t(lang, 'planner.mapToggleShow'),
           mapToggleHide: t(lang, 'planner.mapToggleHide'),
+          mapLegendDirection: t(lang, 'planner.mapLegendDirection'),
           mapExpand: t(lang, 'planner.mapExpand'),
           mapReduce: t(lang, 'planner.mapReduce'),
           openGoogleMaps: t(lang, 'planner.openGoogleMaps'),

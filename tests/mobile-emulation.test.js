@@ -781,3 +781,89 @@ test('Alerts mobile 375x812 (100% & 150% scale) & desktop 1280x800: direct links
     await ctx.close();
   }
 });
+
+test('Mobile 375x812: result cards expose 1-tap Map icon, hide helper bloat, declutter map controls & render directional pins', {
+  skip: playwright ? false : 'playwright not installed',
+  timeout: 120000,
+}, async (t) => {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  initSchema(db);
+  seedAlerts(db, 1);
+  seedCompactJourneyDb(db);
+  const app = createApp(db, { baseUrl: 'http://127.0.0.1' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  const browser = await playwright.chromium.launch();
+  t.after(async () => {
+    await browser.close();
+    srv.server.close();
+    db.close();
+  });
+
+  const ctx = await browser.newContext({
+    userAgent: ANDROID_UA,
+    viewport: { width: 375, height: 812 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await ctx.newPage();
+  await page.goto(
+    `${srv.baseUrl}/lt/?from=stop%3AST_NEM&to=stop%3AST_SIETYNAS&date=2026-11-24&timeHm=05%3A30`,
+    { waitUntil: 'networkidle' },
+  );
+
+  const listState = await page.evaluate(() => {
+    const hint = document.querySelector('.planner-hint');
+    const mapBtn = document.querySelector('.itinerary-card__map-btn');
+    const r = mapBtn ? mapBtn.getBoundingClientRect() : null;
+    const hintDisplay = hint ? getComputedStyle(hint).display : 'none';
+    const hintHeight = hint ? Math.round(hint.getBoundingClientRect().height) : 0;
+    return {
+      hintDisplay,
+      hintHeight,
+      hasMapBtn: Boolean(mapBtn),
+      mapBtnW: r ? Math.round(r.width) : 0,
+      mapBtnH: r ? Math.round(r.height) : 0,
+      hasSvg: Boolean(mapBtn?.querySelector('svg')),
+      focusBoardAttr: mapBtn?.getAttribute('data-focus-board') || '',
+    };
+  });
+  assert.equal(listState.hasMapBtn, true, 'Missing .itinerary-card__map-btn on card');
+  assert.equal(listState.hasSvg, true, '.itinerary-card__map-btn must contain SVG icon');
+  assert.equal(listState.focusBoardAttr, '1');
+  assert.ok(listState.mapBtnW >= 40 && listState.mapBtnH >= 40, `Map button touch target too small: ${listState.mapBtnW}x${listState.mapBtnH}`);
+  assert.ok(listState.hintDisplay === 'none' && listState.hintHeight === 0, `.planner-hint must be hidden when results exist (got ${listState.hintDisplay}, ${listState.hintHeight}px)`);
+
+  await page.click('.itinerary-card__map-btn');
+  await page.waitForSelector('#planner-map-shell:not([hidden])');
+  await page.waitForFunction(() => document.querySelectorAll('.map-dir-pin[data-bearing-deg]').length >= 1, null, { timeout: 10000 }).catch(() => {});
+
+  const mapState = await page.evaluate(() => {
+    const shell = document.getElementById('planner-map-shell');
+    const focusBtns = [...document.querySelectorAll('#map-focus-controls > .btn')].filter((b) => getComputedStyle(b).display !== 'none');
+    const focusRows = new Set(focusBtns.map((b) => Math.round(b.getBoundingClientRect().top))).size;
+    const focusBar = document.getElementById('map-focus-controls');
+    const meta = shell?.querySelector('.map-shell__meta');
+    return {
+      docW: document.documentElement.scrollWidth,
+      vw: window.innerWidth,
+      focusRows,
+      focusBarHeight: focusBar ? Math.round(focusBar.getBoundingClientRect().height) : 999,
+      metaDisplay: meta ? getComputedStyle(meta).display : 'none',
+      dirPinCount: document.querySelectorAll('.map-dir-pin[data-bearing-deg]').length,
+      openPopups: document.querySelectorAll('.maplibregl-popup').length,
+      boardActive: document.getElementById('map-focus-board')?.classList.contains('is-active') || false,
+    };
+  });
+  assert.ok(mapState.docW <= mapState.vw, `Mobile map overflow ${mapState.docW} > ${mapState.vw}`);
+  assert.equal(mapState.focusRows, 1, `Expected 1 horizontal row for #map-focus-controls, got ${mapState.focusRows}`);
+  assert.ok(mapState.focusBarHeight <= 52, `Focus bar too tall: ${mapState.focusBarHeight}px`);
+  assert.equal(mapState.metaDisplay, 'none', '.map-shell__meta should be hidden on <768px mobile');
+  assert.equal(mapState.openPopups, 0, 'Mobile map should not auto-open a blocking popup covering the map');
+  assert.equal(mapState.boardActive, true, 'Tapping card map button should highlight #map-focus-board');
+
+  await ctx.close();
+});

@@ -38,6 +38,18 @@ export function renderCloseSvg(className = 'ui-icon') {
   return `<svg class="${escapeHtml(className)}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
 }
 
+export function renderMapPinSvg(className = 'ui-icon') {
+  return `<svg class="${escapeHtml(className)}" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
+}
+
+export function renderWalkSvg(className = 'ui-icon') {
+  return `<svg class="${escapeHtml(className)}" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="4.5" r="1.8"/><path d="M9 11.5l3-2 2.5 2 2.5-.5"/><path d="M12 9.5v5l-2.5 6"/><path d="M12 14.5l3 2.5 1 3.5"/></svg>`;
+}
+
+export function renderExpandSvg(className = 'ui-icon') {
+  return `<svg class="${escapeHtml(className)}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
+}
+
 /**
  * Playful animated miniature winter VRAP bus road strip with interactive greeting toast.
  */
