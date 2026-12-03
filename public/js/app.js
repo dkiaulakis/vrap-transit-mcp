@@ -319,6 +319,36 @@
     let activeIdx = -1;
     let items = [];
 
+    // Mobile (<=640px): the field opens as a full-height slide-up sheet instead of a cramped
+    // dropdown under the input, so suggestions stay visible above the on-screen keyboard.
+    const sheetMq = window.matchMedia ? window.matchMedia('(max-width: 640px)') : null;
+    let sheetCloseBtn = null;
+
+    function closeSheet() {
+      if (!wrap.classList.contains('is-sheet')) return;
+      wrap.classList.remove('is-sheet');
+      document.body.classList.remove('has-ac-sheet');
+    }
+
+    function openSheet() {
+      if (!sheetMq || !sheetMq.matches || wrap.classList.contains('is-sheet')) return;
+      if (!sheetCloseBtn) {
+        sheetCloseBtn = el('button', 'autocomplete-sheet__close', '×');
+        sheetCloseBtn.type = 'button';
+        sheetCloseBtn.setAttribute('aria-label', tr('close', 'Close'));
+        sheetCloseBtn.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault();
+          closeSheet();
+          input.blur();
+        });
+        wrap.prepend(sheetCloseBtn);
+      }
+      const lbl = input.id ? document.querySelector(`label[for="${input.id}"]`) : null;
+      wrap.dataset.sheetTitle = lbl ? lbl.textContent.trim() : '';
+      wrap.classList.add('is-sheet');
+      document.body.classList.add('has-ac-sheet');
+    }
+
     function closeList() {
       list.hidden = true;
       list.replaceChildren();
@@ -331,7 +361,13 @@
       if (hiddenIdInput) hiddenIdInput.value = place.id || '';
       input.dataset.placeId = place.id || '';
       closeList();
+      if (wrap.classList.contains('is-sheet')) {
+        closeSheet();
+        input.blur();
+      }
     }
+
+    input.addEventListener('focus', openSheet);
 
     function renderItems(results) {
       list.replaceChildren();
@@ -422,6 +458,12 @@
     });
 
     input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && wrap.classList.contains('is-sheet')) {
+        closeList();
+        closeSheet();
+        input.blur();
+        return;
+      }
       if (list.hidden || items.length === 0) return;
       const btns = Array.from(list.querySelectorAll('.autocomplete-item'));
       if (ev.key === 'ArrowDown') {
@@ -444,7 +486,10 @@
     });
 
     input.addEventListener('blur', () => {
-      setTimeout(closeList, 150);
+      setTimeout(() => {
+        closeList();
+        if (!wrap.contains(document.activeElement)) closeSheet();
+      }, 150);
     });
   }
 

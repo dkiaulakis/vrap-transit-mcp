@@ -710,6 +710,7 @@ export function createPagesRouter(db, opts = {}) {
             mapEndLabel: t(lang, 'planner.mapEndLabel'),
             viaLabel: t(lang, 'planner.viaLabel'),
             removeVia: t(lang, 'planner.removeVia'),
+            close: t(lang, 'common.close'),
             stopsCount: t(lang, 'planner.stopsCount'),
             inlineAlertTitle: t(lang, 'planner.inlineAlertTitle'),
             overrideNotice: t(lang, 'routes.overrideNotice'),

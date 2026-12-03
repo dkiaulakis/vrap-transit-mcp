@@ -1383,6 +1383,94 @@ html[data-contrast="high"] .hero-art-card__play-badge {
   overflow-y: auto;
 }
 
+/* Mobile slide-up sheet for place pickers (replaces the cramped dropdown on phones). */
+.autocomplete-sheet__close {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .autocomplete-wrap.is-sheet {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: calc(12px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--bg-surface);
+    animation: ac-sheet-in 0.22s ease-out;
+  }
+
+  .autocomplete-wrap.is-sheet::before {
+    content: attr(data-sheet-title);
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding-right: 56px;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  .autocomplete-wrap.is-sheet .autocomplete-sheet__close {
+    position: absolute;
+    top: calc(12px + env(safe-area-inset-top));
+    right: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--bg-muted);
+    color: var(--text-primary);
+    font-size: 1.6rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .autocomplete-wrap.is-sheet .autocomplete-list {
+    position: static;
+    flex: 1 1 auto;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overscroll-behavior: contain;
+  }
+
+  .autocomplete-wrap.is-sheet .autocomplete-list[hidden] {
+    display: none;
+  }
+
+  .autocomplete-wrap.is-sheet .autocomplete-item {
+    min-height: 56px;
+  }
+
+  body.has-ac-sheet {
+    overflow: hidden;
+  }
+
+  /* A positioned ancestor with its own z-index (e.g. .planner-form z=4) traps the fixed sheet
+     under the sticky header and bottom nav; lift whichever ancestor holds the open sheet. */
+  :has(> .autocomplete-wrap.is-sheet),
+  :has(.autocomplete-wrap.is-sheet):is(form, .card, section) {
+    z-index: 1000 !important;
+  }
+}
+
+@keyframes ac-sheet-in {
+  from { transform: translateY(100%); }
+  to { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .autocomplete-wrap.is-sheet {
+    animation: none;
+  }
+}
+
 .autocomplete-item {
   display: flex;
   align-items: center;
