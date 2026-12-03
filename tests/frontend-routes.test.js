@@ -232,7 +232,9 @@ test('Discovery routes, SSR multilingual pages, API endpoints, and XSS protectio
       assert.match(html, /hreflang="en"/);
       assert.match(html, /hreflang="it"/);
       assert.match(html, /hreflang="x-default"/);
-      assert.match(html, /"@type":\["GovernmentOrganization","LocalBusiness"\]/);
+      assert.match(html, /"@type":"Person"/);
+      assert.match(html, /"name":"Darius Kiaulakis"/);
+      assert.equal(html.includes('"@type":["GovernmentOrganization","LocalBusiness"]'), false, 'Independent showcase must not impersonate GovernmentOrganization');
       assert.match(html, /"@type":"WebSite"/);
       assert.match(html, /"@type":"WebPage"/);
       assert.match(html, /"@type":"BreadcrumbList"/);
@@ -401,6 +403,21 @@ test('Discovery routes, SSR multilingual pages, API endpoints, and XSS protectio
     const qrSvg = await qrRes.text();
     assert.match(qrSvg, /<svg /);
 
+    // Missing privacyConsent must be rejected with 400
+    const lfNoConsent = await fetch(`${baseUrl}/api/lost-found`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        itemCategory: 'wallet',
+        routeHint: '148',
+        lostDate: '2026-11-24',
+        description: 'Black leather wallet without privacy checkbox',
+        contactEmail: 'passenger@example.com',
+        lang: 'en',
+      }),
+    });
+    assert.equal(lfNoConsent.status, 400);
+
     // POST /api/lost-found + GET /api/lost-found/:refCode
     const lfCreate = await fetch(`${baseUrl}/api/lost-found`, {
       method: 'POST',
@@ -411,6 +428,7 @@ test('Discovery routes, SSR multilingual pages, API endpoints, and XSS protectio
         lostDate: '2026-11-24',
         description: 'Black leather wallet with <script>alert(1)</script> inside',
         contactEmail: 'passenger@example.com',
+        privacyConsent: true,
         lang: 'en',
       }),
     });
@@ -440,6 +458,7 @@ test('Discovery routes, SSR multilingual pages, API endpoints, and XSS protectio
         lostDate: '2026-11-24',
         description: 'Raktai su raudonu pakabuku',
         contactPhone: '+37060000001',
+        privacyConsent: '1',
       }),
     });
     assert.equal(formPost.status, 201);
@@ -710,7 +729,7 @@ test('Winter visual UX, animated bus strip, AI/DI guide (/lt/ai), /skill.md, and
   const aiLtHtml = await aiLtRes.text();
   assert.ok(aiLtHtml.includes('DI įgūdis ir MCP ryšys'));
   assert.ok(!aiLtHtml.includes('Kūrėjams'));
-  assert.ok(aiLtHtml.includes('/assets/winter-ai-assistant.webp'));
+  assert.ok(aiLtHtml.includes('/assets/themes/christmas/ai-assistant.webp'));
   assert.ok(aiLtHtml.includes('id="ai-skill-code"'));
   assert.ok(aiLtHtml.includes('id="ai-mcp-url"'));
   assert.ok(aiLtHtml.includes('id="ai-mcp-config"'));
@@ -732,13 +751,13 @@ test('Winter visual UX, animated bus strip, AI/DI guide (/lt/ai), /skill.md, and
   const lfRes = await fetch(`${baseUrl}/lt/lost-found`);
   assert.equal(lfRes.status, 200);
   const lfHtml = await lfRes.text();
-  assert.ok(lfHtml.includes('/assets/winter-lost-found.webp'));
+  assert.ok(lfHtml.includes('/assets/themes/christmas/lost-found.webp'));
 
   // 4. Homepage /lt/ has winter illustrations, snow canvas/toggle, bus strip, quick chips, footer DI link, and zero inline scripts
   const homeRes = await fetch(`${baseUrl}/lt/`);
   assert.equal(homeRes.status, 200);
   const homeHtml = await homeRes.text();
-  assert.ok(homeHtml.includes('/assets/winter-bus-hero.webp'));
+  assert.ok(homeHtml.includes('/assets/themes/christmas/bus-hero.webp'));
   assert.ok(homeHtml.includes('id="winter-snow-canvas"'));
   assert.ok(homeHtml.includes('id="snow-toggle-btn"'));
   assert.ok(homeHtml.includes('class="winter-bus-btn"'));
@@ -858,7 +877,7 @@ test('Info hygiene sanitizer, governance filtering, cross-origin media headers, 
   assert.ok(!infoLtHtml.includes('id="page-autobusu-nuoma-naujas"'));
   assert.ok(!infoLtHtml.includes('id="page-isuzu-turquoise-2016-m"'));
   assert.ok(infoLtHtml.includes('id="page-apie-mus"'));
-  assert.ok(infoLtHtml.includes('poster="/assets/winter-bus-hero.webp"'));
+  assert.ok(infoLtHtml.includes('poster="/assets/themes/christmas/bus-hero.webp"'));
   assert.ok(infoLtHtml.includes('302409486'));
   assert.ok(infoLtHtml.includes('LT257300010116840083'));
   assert.ok(infoLtHtml.includes('Išspręsta'));
@@ -1092,7 +1111,8 @@ test('Contacts page, legacy vrap.lt redirects, and all 13 adapted original info 
     const res = await fetch(`${srv.baseUrl}/lt/info/${slug}`);
     assert.equal(res.status, 200, `Expected 200 for /lt/info/${slug}`);
     const html = await res.text();
-    assert.ok(html.includes('site-footer__directory'));
+    assert.ok(html.includes('site-footer__nav'));
+    assert.ok(html.includes('site-footer__more'));
     for (const m of html.matchAll(/<script\b([^>]*)>/gi)) {
       assert.ok(/application\/(ld\+)?json|src="\/js\/(?:app|consent-tracking)\.js(?:\?v=[0-9a-f]+)?"/i.test(m[1]), `Unexpected inline script on ${slug}: ${m[1]}`);
     }
@@ -1397,7 +1417,10 @@ test('PWA manifest, service worker, offline shell, localized EN footer, walkRadi
   }
   assert.ok(enHtml.includes('Monthly passes'));
   assert.ok(enHtml.includes('id="pwa-reopen-btn"'));
-  assert.ok(enHtml.includes('Add app icon to phone or desktop'));
+  assert.ok(enHtml.includes('footer-util-btn'));
+  assert.ok(enHtml.includes('href="/en/privacy"'));
+  assert.ok(enHtml.includes('href="/en/terms"'));
+  assert.match(enHtml, /class="site-footer__freshness"[\s\S]*?<time datetime="\d{4}-\d{2}-\d{2}">/);
   assert.ok(enHtml.includes('data-ios-hint="'));
   assert.ok(enHtml.includes('data-android-hint="'));
   assert.ok(enHtml.includes('data-desktop-hint="'));
@@ -1795,17 +1818,21 @@ test('SEO/GEO metadata, WCAG captions & focusable tables, IndexNow, CSP & GDPR/G
   assert.match(homeHtml, /name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"/);
   assert.match(homeHtml, /name="google-site-verification" content="gsc_token_sample_1234567890"/);
   assert.match(homeHtml, /name="msvalidate\.01" content="BINGTOKENSAMPLE123456"/);
-  assert.match(homeHtml, /property="og:image" content="https:\/\/vrap\.mpro\.site\/assets\/og-share\.png"/);
+  assert.match(homeHtml, /property="og:image" content="https:\/\/vrap\.mpro\.site\/assets\/themes\/christmas\/og-share\.png"/);
   assert.match(homeHtml, /name="twitter:card" content="summary_large_image"/);
-  assert.match(homeHtml, /<link rel="preload" as="image" href="\/assets\/winter-bus-hero\.webp"/);
+  assert.match(homeHtml, /<link rel="preload" as="image" href="\/assets\/themes\/christmas\/bus-hero\.webp"/);
   assert.match(homeHtml, /<source srcset="\/assets\/vrap-logo\.webp" type="image\/webp">/);
   assert.match(homeHtml, /id="vrap-cookie-consent"/);
   assert.match(homeHtml, /id="vrap-consent-reopen"/);
-  // Pre-ticked non-essential checkboxes are forbidden
+  assert.match(homeHtml, /id="vrap-consent-reject"[^>]*class="[^"]*vrap-consent__btn--equal/);
+  assert.match(homeHtml, /id="vrap-consent-accept"[^>]*class="[^"]*vrap-consent__btn--equal/);
+  assert.match(homeHtml, /href="\/lt\/privacy"/);
+  assert.match(homeHtml, /href="\/lt\/terms"/);
+  // Pre-ticked non-essential checkboxes are forbidden, and marketing toggle is removed
   assert.match(homeHtml, /<input type="checkbox" id="vrap-consent-functional">/);
   assert.match(homeHtml, /<input type="checkbox" id="vrap-consent-analytics">/);
-  assert.match(homeHtml, /<input type="checkbox" id="vrap-consent-marketing">/);
-  assert.ok(!/id="vrap-consent-(?:functional|analytics|marketing)"[^>]*checked/i.test(homeHtml));
+  assert.equal(homeHtml.includes('id="vrap-consent-marketing"'), false, 'Ad-free showcase must not render marketing cookie checkbox');
+  assert.ok(!/id="vrap-consent-(?:functional|analytics)"[^>]*checked/i.test(homeHtml));
 
   // Sec-GPC: 1 sets data-gpc="1" on root <html>
   const gpcRes = await fetch(`${srv.baseUrl}/lt/`, { headers: { 'Sec-GPC': '1' } });
@@ -1829,3 +1856,226 @@ test('SEO/GEO metadata, WCAG captions & focusable tables, IndexNow, CSP & GDPR/G
   assert.match(infoHtml, /"@type":"VideoObject"/);
   assert.match(infoHtml, /<div class="card table-scroll" tabindex="0" role="region"/);
 });
+
+test('every SSR page across all 8 locales and offline.html renders localized creator attribution links', async (t) => {
+  const db = createSeededDb();
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  const expectedPrefixes = {
+    lt: 'Sukūrė',
+    en: 'Created by',
+    ru: 'Создал',
+    pl: 'Stworzył',
+    de: 'Erstellt von',
+    fr: 'Créé par',
+    es: 'Creado por',
+    it: 'Creato da',
+  };
+
+  const paths = [
+    ...Object.keys(expectedPrefixes).map((lang) => ({ lang, path: `/${lang}/` })),
+    { lang: 'lt', path: '/lt/routes' },
+    { lang: 'lt', path: '/lt/alerts' },
+    { lang: 'lt', path: '/lt/lost-found' },
+    { lang: 'lt', path: '/lt/info' },
+    { lang: 'lt', path: '/lt/contacts' },
+    { lang: 'lt', path: '/lt/ai' },
+    { lang: 'en', path: '/en/routes' },
+  ];
+
+  for (const entry of paths) {
+    const res = await fetch(`${srv.baseUrl}${entry.path}`);
+    assert.equal(res.status, 200, `${entry.path} must return HTTP 200`);
+    const html = await res.text();
+    const creditMatch = html.match(/<p class="site-footer__credit">([\s\S]*?)<\/p>/);
+    assert.ok(creditMatch, `${entry.path} must render <p class="site-footer__credit"> in footer`);
+    const creditHtml = creditMatch[1];
+    assert.ok(
+      creditHtml.includes(expectedPrefixes[entry.lang]),
+      `${entry.path} must localize footer credit prefix "${expectedPrefixes[entry.lang]}", got: ${creditHtml}`,
+    );
+    assert.ok(creditHtml.includes('href="mailto:Darius@Kiaulakis.lt"'), `${entry.path} missing mailto:Darius@Kiaulakis.lt`);
+    assert.ok(creditHtml.includes('Darius@Kiaulakis.lt</a>'), `${entry.path} missing Darius@Kiaulakis.lt text`);
+    assert.ok(
+      creditHtml.includes('href="https://mpro.site" target="_blank" rel="noopener noreferrer"'),
+      `${entry.path} missing https://mpro.site link`,
+    );
+    assert.ok(creditHtml.includes('MPRO.site'), `${entry.path} missing MPRO.site label`);
+    assert.ok(
+      creditHtml.includes('href="https://previd.io" target="_blank" rel="noopener noreferrer"'),
+      `${entry.path} missing https://previd.io link`,
+    );
+    assert.ok(creditHtml.includes('PreVid.io'), `${entry.path} missing PreVid.io label`);
+  }
+
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const offlineHtml = fs.readFileSync(path.join(__dirname, '../public/offline.html'), 'utf8');
+  assert.ok(offlineHtml.includes('href="mailto:Darius@Kiaulakis.lt"'), 'offline.html missing Darius@Kiaulakis.lt mailto');
+  assert.ok(offlineHtml.includes('href="https://mpro.site" target="_blank" rel="noopener noreferrer"'), 'offline.html missing mpro.site');
+  assert.ok(offlineHtml.includes('href="https://previd.io" target="_blank" rel="noopener noreferrer"'), 'offline.html missing previd.io');
+});
+
+test('homepage winter bus hero image wraps a clickable modal trigger with 60%-transparent white play button and lazy video modal', async (t) => {
+  const db = createSeededDb();
+  const app = createApp(db, { baseUrl: 'https://vrap.mpro.site' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  for (const lang of ['lt', 'en']) {
+    const res = await fetch(`${srv.baseUrl}/${lang}/`);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.match(
+      html,
+      /<a[\s\S]*?href="\/media\/vrap-explainer-lt\.mp4"[\s\S]*?id="hero-video-trigger"[\s\S]*?data-video-src="\/media\/vrap-explainer-lt\.mp4"[\s\S]*?<img src="\/assets\/themes\/christmas\/bus-hero\.webp"[\s\S]*?class="hero-art-card__play-badge"/,
+      `/${lang}/ homepage bus hero card must render clickable video modal trigger with play overlay`,
+    );
+    assert.match(html, /<dialog id="hero-video-modal" class="video-modal" aria-labelledby="hero-video-modal-title">/);
+    assert.match(html, /id="hero-video-modal-close"/);
+    assert.match(html, /id="hero-video-cc-toggle"[\s\S]*?data-video-cc-toggle="hero-video-player"[\s\S]*?aria-pressed="false"/);
+    assert.match(html, /data-video-modal-close/);
+
+    const playerMatch = html.match(/<video id="hero-video-player"[^>]*>([\s\S]*?)<\/video>/);
+    assert.ok(playerMatch, `/${lang}/ missing #hero-video-player`);
+    assert.match(playerMatch[0], /preload="none"/);
+    assert.match(playerMatch[1], /<source src="\/media\/vrap-explainer-lt\.mp4" type="video\/mp4">/);
+    assert.match(playerMatch[1], /srclang="lt"/);
+    assert.match(playerMatch[1], /srclang="en"/);
+    assert.equal(/\bdefault\b/i.test(playerMatch[1]), false, `/${lang}/ hero video captions must default OFF`);
+
+    const infoRes = await fetch(`${srv.baseUrl}/${lang}/info`);
+    assert.equal(infoRes.status, 200);
+    const infoHtml = await infoRes.text();
+    const infoVideoMatch = infoHtml.match(/<video id="info-explainer-video"[^>]*>([\s\S]*?)<\/video>/);
+    assert.ok(infoVideoMatch, `/${lang}/info missing #info-explainer-video`);
+    assert.equal(/\bdefault\b/i.test(infoVideoMatch[1]), false, `/${lang}/info explainer captions must default OFF`);
+    assert.match(infoHtml, /id="info-video-cc-toggle"[\s\S]*?data-video-cc-toggle="info-explainer-video"[\s\S]*?aria-pressed="false"/);
+  }
+
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const css = fs.readFileSync(path.join(__dirname, '../public/css/app.css'), 'utf8');
+  assert.match(css, /\.hero-art-card__play-badge[\s\S]*?rgba\(255,\s*255,\s*255,\s*0\.4\)/);
+  assert.match(css, /dialog\.video-modal:not\(\[open\]\)\s*\{\s*display:\s*none\s*!important;/);
+});
+
+test('LT/EU legal compliance: /privacy & /terms across 8 locales, non-affiliation, personal-account zero-PII disclosure, Lost & Found redirect notice, and compact footer', async (t) => {
+  const db = createSeededDb();
+  const app = createApp(db, {
+    baseUrl: 'https://vrap.mpro.site',
+    env: {
+      VRAP_LOST_FOUND_EMAIL_MODE: 'redirect',
+      VRAP_LOST_FOUND_EMAIL_REDIRECT_TO: 'darius@kiaulakis.lt',
+      VRAP_LOST_FOUND_EMAIL_TO: 'info@vrap.lt',
+      VRAP_SMTP_HOST: 'smtp-relay',
+      VRAP_SMTP_FROM: 'darius@kiaulakis.lt',
+      VRAP_DATA_REFRESH_CADENCE: 'daily',
+      VRAP_MATOMO_URL: 'https://analytics.mainstreampro.cloud',
+      VRAP_MATOMO_SITE_ID: '16',
+    },
+    sendMailFn: async () => ({ messageId: '<redirect-test@vrap.mpro.site>' }),
+  });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  t.after(() => {
+    srv.server.close();
+    db.close();
+  });
+
+  // 1. No header/llms official impersonation claims
+  for (const lang of ['lt', 'en']) {
+    const html = await (await fetch(`${srv.baseUrl}/${lang}/`)).text();
+    assert.equal(html.includes('Oficialus portalas'), false);
+    assert.equal(html.includes('Official portal ·'), false);
+    assert.match(html, /class="brand__badge"[^>]*>([^<]+)</);
+    assert.doesNotMatch(html, /class="brand__badge"[^>]*>[^<]*vrap\.mpro\.site/);
+    assert.match(html, /class="site-footer__freshness"[\s\S]*?<time datetime="\d{4}-\d{2}-\d{2}">/);
+  }
+
+  const llms = await (await fetch(`${srv.baseUrl}/llms.txt`)).text();
+  assert.equal(llms.includes('Official multilingual public transit journey planner'), false);
+  assert.match(llms, /independent/i);
+
+  // 2. All 8 locales serve /privacy and /terms HTTP 200 with required disclosures
+  for (const lang of ['lt', 'en', 'pl', 'ru', 'de', 'fr', 'es', 'it']) {
+    const privRes = await fetch(`${srv.baseUrl}/${lang}/privacy`);
+    assert.equal(privRes.status, 200, `/${lang}/privacy must return 200`);
+    const privHtml = await privRes.text();
+    assert.ok(privHtml.includes('Darius Kiaulakis'), `/${lang}/privacy missing controller`);
+    assert.ok(privHtml.includes('darius@kiaulakis.lt'), `/${lang}/privacy missing darius@kiaulakis.lt disclosure`);
+    assert.ok(privHtml.includes('vdai.lrv.lt'), `/${lang}/privacy missing VDAI link`);
+    assert.ok(privHtml.includes('2016/679'), `/${lang}/privacy missing GDPR reference`);
+    assert.ok(privHtml.includes('2024/1689'), `/${lang}/privacy missing AI Act reference`);
+
+    const termsRes = await fetch(`${srv.baseUrl}/${lang}/terms`);
+    assert.equal(termsRes.status, 200, `/${lang}/terms must return 200`);
+    const termsHtml = await termsRes.text();
+    assert.ok(termsHtml.includes('https://www.vrap.lt'), `/${lang}/terms missing official vrap.lt link`);
+    assert.ok(termsHtml.includes('Darius Kiaulakis'), `/${lang}/terms missing owner scope`);
+  }
+
+  // 3. Sitemap includes /privacy and /terms
+  const smXml = await (await fetch(`${srv.baseUrl}/sitemap.xml`)).text();
+  assert.ok(smXml.includes('https://vrap.mpro.site/lt/privacy'));
+  assert.ok(smXml.includes('https://vrap.mpro.site/en/terms'));
+
+  // 4. Lost & Found page discloses darius@kiaulakis.lt routing, requires #lf-privacy-consent, and shows honest redirected note
+  const lfRes = await fetch(`${srv.baseUrl}/lt/lost-found`);
+  const lfHtml = await lfRes.text();
+  assert.ok(lfHtml.includes('class="card notice-box lf-showcase-notice"'));
+  assert.ok(lfHtml.includes('darius@kiaulakis.lt'));
+  assert.match(lfHtml, /<input[^>]+type="checkbox"[^>]+id="lf-privacy-consent"[^>]+required/);
+  assert.ok(!/id="lf-privacy-consent"[^>]*checked/i.test(lfHtml));
+  assert.ok(lfHtml.includes('href="/lt/privacy"'));
+
+  const redirPost = await fetch(`${srv.baseUrl}/api/lost-found`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      itemCategory: 'bag',
+      lostDate: '2026-11-30',
+      description: 'Mėlyna kuprinė su dokumentais 148 maršrute',
+      contactEmail: 'keleivis@example.lt',
+      privacyConsent: true,
+      lang: 'lt',
+    }),
+  });
+  assert.equal(redirPost.status, 201);
+  const redirJson = await redirPost.json();
+  assert.equal(redirJson.ticket.emailStatus, 'redirected');
+
+  // SSR POST confirmation must not falsely claim municipal dispatch delivery in redirect mode
+  const redirSsrPost = await fetch(`${srv.baseUrl}/lt/lost-found`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      itemCategory: 'keys',
+      lostDate: '2026-11-30',
+      description: 'Sidabriniai raktai su odiniu pakabuku 122 autobuse',
+      contactPhone: '+37061234569',
+      privacyConsent: '1',
+    }),
+  });
+  assert.equal(redirSsrPost.status, 201);
+  const redirSsrHtml = await redirSsrPost.text();
+  assert.equal(redirSsrHtml.includes('Pranešimas taip pat išsiųstas autobusų parko dispečerinei'), false);
+  assert.ok(redirSsrHtml.includes('darius@kiaulakis.lt'));
+
+  // 5. /api/health exposes dataUpdatedAt and dataRefreshCadence
+  const health = await (await fetch(`${srv.baseUrl}/api/health`)).json();
+  assert.match(health.dataUpdatedAt || '', /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(health.dataRefreshCadence, 'daily');
+});
+

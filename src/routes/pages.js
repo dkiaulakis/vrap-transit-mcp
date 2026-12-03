@@ -1,7 +1,9 @@
 import express from 'express';
 import { DEFAULT_LANG, SUPPORTED_LANGS, formatHrefLangs, isSupportedLang, t } from '../i18n/index.js';
+import { resolveTheme } from '../themes/registry.js';
 import { getEmergencyStatus } from '../services/emergencyService.js';
 import { getContactAvailability, getLostFoundTicket, submitLostFoundTicket } from '../services/lostFoundService.js';
+import { resolveLostFoundEmailConfig } from '../services/lostFoundMailer.js';
 import {
   createContactBurstLimiter,
   createRateLimiter,
@@ -14,6 +16,7 @@ import {
 import { normalizeWalkRadiusM, planJourneyWithFallback, resolvePlaceWithFallback } from '../services/plannerEngine.js';
 import { getVilniusNow, normalizeText } from '../utils/normalize.js';
 import { renderLayout } from '../views/layout.js';
+import { renderPrivacyPage, renderTermsPage } from '../views/legalPages.js';
 import { buildPlannerFaqSchema, renderPlannerPage } from '../views/planner.js';
 import { renderRouteDetailPage, renderRoutesListPage, renderStopDetailPage } from '../views/routes.js';
 import { renderAlertsPage } from '../views/alerts.js';
@@ -106,6 +109,19 @@ function toYmdDate(raw, fallback = '2026-11-30') {
   return m ? m[1] : fallback;
 }
 
+function subtractDaysYmd(ymd, days) {
+  const ms = Date.parse(`${toYmdDate(ymd)}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return '2026-06-01';
+  return new Date(ms - days * 86400000).toISOString().slice(0, 10);
+}
+
+function clampSitemapLastmod(raw, defaultLastmod) {
+  const base = toYmdDate(defaultLastmod, new Date().toISOString().slice(0, 10));
+  const ymd = toYmdDate(raw, base);
+  const cutoff = subtractDaysYmd(base, 180);
+  return ymd < cutoff ? base : ymd;
+}
+
 function getLatestSyncIso(db) {
   try {
     const syncRow = db.prepare('SELECT MAX(started_at) AS d FROM sync_runs').get();
@@ -119,8 +135,9 @@ function getLatestSyncIso(db) {
   return '2026-11-30T00:00:00Z';
 }
 
-function renderNotFoundPage(lang, baseUrl, emergencyStatus, req = null, trackingConfig = null) {
+function renderNotFoundPage(lang, baseUrl, emergencyStatus, req = null, trackingConfig = null, env = process.env) {
   const safeLang = isSupportedLang(lang) ? lang : DEFAULT_LANG;
+  const theme = resolveTheme({ queryTheme: req?.query?.theme, env });
   return renderLayout({
     lang: safeLang,
     title: `404 — ${t(safeLang, 'meta.siteName')}`,
@@ -131,6 +148,7 @@ function renderNotFoundPage(lang, baseUrl, emergencyStatus, req = null, tracking
     emergencyStatus,
     gpc: req?.headers?.['sec-gpc'] === '1',
     trackingConfig,
+    theme,
     bodyHtml: `<div class="container"><div class="card empty-state"><h1>404</h1><p>${escapeHtml(t(safeLang, 'common.errorGeneric'))}</p><a class="btn btn--primary" href="/${escapeHtml(safeLang)}/">${escapeHtml(t(safeLang, 'nav.homeAria'))}</a></div></div>`,
   });
 }
@@ -203,7 +221,7 @@ export function createDiscoveryRouter(db, opts = {}) {
   });
 
   router.get('/sitemap.xml', (_req, res) => {
-    const coreSuffixes = ['/', '/routes', '/alerts', '/info', '/contacts', '/lost-found', '/ai'];
+    const coreSuffixes = ['/', '/routes', '/alerts', '/info', '/contacts', '/lost-found', '/privacy', '/terms', '/ai'];
     const routes = db
       .prepare("SELECT route_id FROM routes WHERE COALESCE(agency_id, '53') != 'judu_vilnius' ORDER BY route_short_name ASC LIMIT 200")
       .all();
@@ -214,13 +232,13 @@ export function createDiscoveryRouter(db, opts = {}) {
       .filter((p) => allowedInfoSlugs.has(p.slug));
     const annUpdated = db.prepare('SELECT MAX(updated_at) AS d FROM announcements').get()?.d;
     const defaultLastmod = toYmdDate(getLatestSyncIso(db), '2026-11-30');
-    const annLastmod = toYmdDate(annUpdated, defaultLastmod);
+    const annLastmod = clampSitemapLastmod(annUpdated, defaultLastmod);
     const suffixLastmod = new Map();
     for (const s of coreSuffixes) {
       suffixLastmod.set(s, s === '/alerts' ? annLastmod : defaultLastmod);
     }
     for (const p of pages) {
-      suffixLastmod.set(`/info/${encodeURIComponent(p.slug)}`, toYmdDate(p.updated_at, defaultLastmod));
+      suffixLastmod.set(`/info/${encodeURIComponent(p.slug)}`, clampSitemapLastmod(p.updated_at, defaultLastmod));
     }
 
     const suffixes = [
@@ -256,40 +274,41 @@ export function createDiscoveryRouter(db, opts = {}) {
   router.get('/llms.txt', (_req, res) => {
     const routeCount = db.prepare("SELECT COUNT(*) AS c FROM routes WHERE COALESCE(agency_id, '53') != 'judu_vilnius'").get().c;
     const stopCount = db.prepare('SELECT COUNT(*) AS c FROM stops').get().c;
-    const text = `# SĮ „Vilniaus rajono autobusų parkas“ (VRAP Transit)
+    const text = `# vrap.mpro.site — Independent Vilnius District Bus Showcase Planner
 
-> Official multilingual public transit journey planner, GTFS timetable portal, Registrų Centras address search, and MCP 2.0 server for Vilnius District Municipality.
+> Independent free multilingual public transit showcase journey planner built by Darius Kiaulakis using official public open data from vrap.lt and data.gov.lt, with Registrų Centras address search and an MCP 2.0 server. Not affiliated with SĮ „Vilniaus rajono autobusų parkas“.
 
-- Portal URL: ${baseUrl}/
-- AI Assistant Page (human copy/paste): ${baseUrl}/lt/ai
-- AI Agent Skill (Markdown SKILL.md): ${baseUrl}/skill.md
-- Supported Languages (${SUPPORTED_LANGS.length}): ${SUPPORTED_LANGS.join(', ')}
-- Coverage: ${routeCount} bus routes, ${stopCount} stops across Vilnius District & City
-- MCP 2.0 Endpoint: ${baseUrl}/mcp
-- MCP Descriptor: ${baseUrl}/.well-known/mcp.json
-- Full AI Reference: ${baseUrl}/llms-full.txt
+- [Showcase Home (vrap.mpro.site)](${baseUrl}/): Door-to-door journey planner (${routeCount} bus routes, ${stopCount} stops, ${SUPPORTED_LANGS.length} languages: ${SUPPORTED_LANGS.join(', ')})
+- [Official Transit Operator (vrap.lt)](https://www.vrap.lt/): Primary public carrier timetables and alerts source
+- [AI Assistant Guide](${baseUrl}/lt/ai): Human copy/paste instructions and MCP setup
+- [Privacy Policy](${baseUrl}/lt/privacy): GDPR / ePrivacy / LT ADTAI & ERI notice (zero-PII analytics in Darius Kiaulakis personal accounts)
+- [Terms of Use](${baseUrl}/lt/terms): Independent showcase disclaimer and IP notice
+- [AI Agent Skill (SKILL.md)](${baseUrl}/skill.md): Agent skill Markdown definition
+- [MCP 2.0 Endpoint](${baseUrl}/mcp): JSON-RPC 2.0 transit tools endpoint
+- [MCP Descriptor](${baseUrl}/.well-known/mcp.json): Tool, resource, and prompt manifest
+- [Full AI Reference (llms-full.txt)](${baseUrl}/llms-full.txt): Complete corridor, tariff, and contradiction ledger reference
 
-## Key Web Pages (prefix with /{lang}/)
-- /{lang}/ — Door-to-door journey planner (supports up to 3 via stops, depart_at / arrive_by)
-- /{lang}/routes — 8 corridors and searchable route & stop timetables
-- /{lang}/stop/{stopId} — Live stop departure board + printable SVG QR poster
-- /{lang}/alerts — Official service disruptions, schedule changes, and fare notices
-- /{lang}/contacts — Live dispatch & administration hours, copyable requisites, and Nemenčinė facility map
-- /{lang}/info — Monthly passes, T3-410 tariffs, contacts, rental, governance, and data discrepancy ledger
-- /{lang}/info/{slug} — Adapted official vrap.lt pages (${PUBLIC_INFO_SLUGS.join(', ')})
-- /{lang}/lost-found — Live dispatch availability, ticket submission, and status tracking
+## Key Web Pages
+- [Journey Planner (/{lang}/)](${baseUrl}/lt/): Door-to-door journey planner (up to 3 via stops, depart_at / arrive_by)
+- [Routes & Corridors (/{lang}/routes)](${baseUrl}/lt/routes): 8 corridors and searchable route & stop timetables
+- [Live Stop Board & QR Poster (/{lang}/stop/{stopId})](${baseUrl}/lt/stop/1001): Live stop departure board + printable SVG QR poster
+- [Service Alerts (/{lang}/alerts)](${baseUrl}/lt/alerts): Synchronized disruptions, schedule changes, and fare notices from public vrap.lt announcements
+- [Contacts & Map (/{lang}/contacts)](${baseUrl}/lt/contacts): Public operator dispatch & administration hours, requisites, and Nemencine facility map
+- [Passenger Info & Tariffs (/{lang}/info)](${baseUrl}/lt/info): Monthly passes, T3-410 tariffs, contacts, rental, governance, and data discrepancy ledger (${PUBLIC_INFO_SLUGS.join(', ')})
+- [Lost & Found (/{lang}/lost-found)](${baseUrl}/lt/lost-found): Operator dispatch hours and showcase inquiry forwarding to darius@kiaulakis.lt
+- [Privacy & Terms (/{lang}/privacy)](${baseUrl}/lt/privacy): Zero-PII consent architecture and [Terms of Use](${baseUrl}/lt/terms)
 
 ## Public REST API Endpoints
-- GET /api/health — Service health, emergency mode, and dataset counts
-- GET /api/places/search?q=... — Unified GTFS stop & Registrų Centras address search
-- GET|POST /api/plan — Multi-leg transit routing with T3-410 fare calculation
-- GET /api/routes — Corridors and filterable routes list
-- GET /api/routes/:routeId — Route stop sequences, GeoJSON shapes, legacy charts, active alerts
-- GET /api/stops/:stopId — Stop departures for date and legacy charts
-- GET /api/stops/:stopId/qr.svg — Deterministic SVG QR poster
-- GET /api/announcements — Active and historical service announcements
-- GET /api/info — Company pages, monthly passes, T3-410 tariffs, and contradiction audit ledger
-- POST /api/lost-found & GET /api/lost-found/:refCode — Lost & Found intake and lookup
+- [GET /api/health](${baseUrl}/api/health): Service health, emergency mode, and dataset counts
+- [GET /api/places/search](${baseUrl}/api/places/search?q=Nemencine): Unified GTFS stop & Registru Centras address search
+- [GET|POST /api/plan](${baseUrl}/api/plan): Multi-leg transit routing with T3-410 fare calculation
+- [GET /api/routes](${baseUrl}/api/routes): Corridors and filterable routes list
+- [GET /api/routes/:routeId](${baseUrl}/api/routes/53-1): Route stop sequences, GeoJSON shapes, legacy charts, active alerts
+- [GET /api/stops/:stopId](${baseUrl}/api/stops/1001): Stop departures for date and legacy charts
+- [GET /api/stops/:stopId/qr.svg](${baseUrl}/api/stops/1001/qr.svg): Deterministic SVG QR poster
+- [GET /api/announcements](${baseUrl}/api/announcements): Active and historical service announcements
+- [GET /api/info](${baseUrl}/api/info): Company pages, monthly passes, T3-410 tariffs, and contradiction audit ledger
+- [POST /api/lost-found & GET /api/lost-found/:refCode](${baseUrl}/lt/lost-found): Lost & Found intake and lookup
 `;
     return res.status(200).type('text/plain; charset=utf-8').send(text);
   });
@@ -318,14 +337,15 @@ export function createDiscoveryRouter(db, opts = {}) {
             .join('\n')
         : '- No open contradictions recorded.';
 
-    const body = `# VRAP Transit — Full Technical & Passenger Reference
+    const body = `# vrap.mpro.site — Full Technical & Passenger Showcase Reference
 
-## Operator & Contacts
-- Legal Entity: SĮ „Vilniaus rajono autobusų parkas“
+## Showcase Publisher vs. Official Transit Operator
+- Independent Showcase Publisher: Darius Kiaulakis (${baseUrl}, darius@kiaulakis.lt) — owns only original software, multilingual UI, showcase branding, and domain
+- Official Public Data Source & Transit Operator: SĮ „Vilniaus rajono autobusų parkas“ (https://www.vrap.lt, not affiliated)
 - Depot Address: Švenčionių g. 112, Nemenčinė, Vilniaus r.
-- Dispatch Phone: ${availability.dispatch.phone} (daily ${availability.dispatch.hours.join(', ')})
-- Administration Phone: ${availability.office.phone} (Mon–Fri ${availability.office.hours.join(', ')})
-- Email: ${availability.email}
+- Operator Dispatch Phone: ${availability.dispatch.phone} (daily ${availability.dispatch.hours.join(', ')})
+- Operator Administration Phone: ${availability.office.phone} (Mon–Fri ${availability.office.hours.join(', ')})
+- Operator Email: ${availability.email}
 - Lost & Found Guidance: ${availability.guidance}
 
 ## Corridors
@@ -382,7 +402,7 @@ ${contradictionLines}
     const manifest = {
       id: `/${lang}/`,
       name: `${t(lang, 'meta.siteName')} · ${t(lang, 'nav.plan')}`,
-      short_name: 'VRAP Transit',
+      short_name: 'vrap.mpro.site',
       description: t(lang, 'meta.descriptionHome'),
       lang,
       start_url: `/${lang}/?source=pwa`,
@@ -446,17 +466,30 @@ ${contradictionLines}
 export function createPagesRouter(db, opts = {}) {
   const router = express.Router();
   const baseUrl = getBaseUrl(opts);
-  const trackingConfig = opts.trackingConfig || getPublicTrackingConfig(opts.env || process.env);
+  const runtimeEnv = opts.env || process.env;
+  const trackingConfig = opts.trackingConfig || getPublicTrackingConfig(runtimeEnv);
+  const emailConfig = resolveLostFoundEmailConfig(runtimeEnv);
+  const dataRefreshKey =
+    String(runtimeEnv.VRAP_DATA_REFRESH_CADENCE || '').trim().toLowerCase() === 'daily'
+      ? 'footer.refreshDaily'
+      : 'footer.refreshPeriodic';
+  const homeHtmlCache = new Map();
   const lostFoundLimiter = opts.lostFoundLimiter || createRateLimiter(opts.lostFoundRateLimit || { windowMs: 600_000, max: 15 });
   const contactLimiter = opts.contactLimiter || createContactBurstLimiter(opts.contactRateLimit || { windowMs: 3_600_000, max: 3 });
-  const renderPage = (req, layoutOpts) =>
-    renderLayout({
+  const renderPage = (req, layoutOpts) => {
+    const dataUpdatedAt = toYmdDate(getLatestSyncIso(db));
+    const theme = layoutOpts?.theme || resolveTheme({ queryTheme: req?.query?.theme, env: runtimeEnv });
+    return renderLayout({
       baseUrl,
       trackingConfig,
       gpc: req?.headers?.['sec-gpc'] === '1',
-      dateModified: toYmdDate(getLatestSyncIso(db)),
+      dateModified: dataUpdatedAt,
+      dataUpdatedAt,
+      dataRefreshKey,
+      theme,
       ...layoutOpts,
     });
+  };
 
   router.use(express.urlencoded({ extended: false }));
 
@@ -505,8 +538,29 @@ export function createPagesRouter(db, opts = {}) {
     try {
       const lang = req.lang;
       const now = getVilniusNow();
+      const isDefaultHome =
+        !req.query.from &&
+        !req.query.to &&
+        !req.query.fromId &&
+        !req.query.toId &&
+        !req.query.via &&
+        !req.query.mode &&
+        !req.query.date &&
+        !req.query.timeHm &&
+        !req.query.walkRadiusM;
       const emergencyStatus = getEmergencyStatus(db);
       const topAlerts = getTopAlerts(db, lang);
+      const gpcFlag = req?.headers?.['sec-gpc'] === '1' ? '1' : '0';
+      const theme = resolveTheme({ queryTheme: req?.query?.theme, env: runtimeEnv });
+      const homeCacheKey = isDefaultHome
+        ? `${lang}:${theme.id}:${gpcFlag}:${now.dateStr}:${emergencyStatus?.mode || ''}:${topAlerts.length}:${topAlerts[0]?.slug || ''}`
+        : null;
+      if (homeCacheKey) {
+        const hit = homeHtmlCache.get(homeCacheKey);
+        if (hit && hit.expiresAt > Date.now()) {
+          return res.status(200).type('html').send(hit.html);
+        }
+      }
 
       const corridors = db
         .prepare('SELECT slug, title_lt, title_json, route_numbers_json FROM corridors ORDER BY slug ASC')
@@ -586,6 +640,7 @@ export function createPagesRouter(db, opts = {}) {
         corridors,
         tariffRule,
         serviceMeta: { routeCount, stopCount, lastSyncIso },
+        theme,
       });
 
       const html = renderPage(req, {
@@ -598,7 +653,8 @@ export function createPagesRouter(db, opts = {}) {
         emergencyStatus,
         topAlerts,
         breadcrumbs: [{ name: t(lang, 'nav.plan'), url: `/${lang}/` }],
-        preloadImages: [{ href: '/assets/winter-bus-hero.webp', type: 'image/webp' }],
+        preloadImages: [{ href: theme.assets.busHero, type: 'image/webp' }],
+        theme,
         extraSchemas: [buildPlannerFaqSchema(lang, tariffRule)],
         bodyHtml,
         pageData: {
@@ -696,6 +752,9 @@ export function createPagesRouter(db, opts = {}) {
         },
       });
 
+      if (homeCacheKey) {
+        homeHtmlCache.set(homeCacheKey, { html, expiresAt: Date.now() + 60_000 });
+      }
       return res.status(200).type('html').send(html);
     } catch (err) {
       return next(err);
@@ -718,9 +777,11 @@ export function createPagesRouter(db, opts = {}) {
     const stopCount = db.prepare('SELECT COUNT(*) AS c FROM stops').get().c;
     const skillMarkdown = buildPublicAiSkillMarkdown({ baseUrl, routeCount, stopCount });
 
-    const bodyHtml = renderAiAssistantPage({ lang, baseUrl, skillMarkdown });
+    const theme = resolveTheme({ queryTheme: req?.query?.theme, env: runtimeEnv });
+    const bodyHtml = renderAiAssistantPage({ lang, baseUrl, skillMarkdown, theme });
     const html = renderPage(req, {
       lang,
+      theme,
       title: t(lang, 'meta.titleAi'),
       description: t(lang, 'meta.descriptionAi'),
       pathname: `/${lang}/ai`,
@@ -1070,6 +1131,7 @@ export function createPagesRouter(db, opts = {}) {
     const contradictions = db.prepare('SELECT * FROM data_contradictions ORDER BY id ASC').all();
     const auditMeta = db.prepare('SELECT * FROM site_audit_meta ORDER BY key ASC').all();
 
+    const theme = resolveTheme({ queryTheme: req?.query?.theme, env: runtimeEnv });
     const bodyHtml = renderInfoPage({
       lang,
       monthlyPasses,
@@ -1077,10 +1139,12 @@ export function createPagesRouter(db, opts = {}) {
       sitePages,
       contradictions,
       auditMeta,
+      theme,
     });
 
     const html = renderPage(req, {
       lang,
+      theme,
       title: t(lang, 'meta.titleInfo'),
       description: t(lang, 'meta.descriptionInfo'),
       pathname: `/${lang}/info`,
@@ -1098,7 +1162,7 @@ export function createPagesRouter(db, opts = {}) {
           '@type': 'VideoObject',
           name: t(lang, 'info.videoHeading'),
           description: t(lang, 'info.videoTranscriptBody'),
-          thumbnailUrl: `${baseUrl}/assets/winter-bus-hero.webp`,
+          thumbnailUrl: `${baseUrl}${theme.assets.busHero}`,
           uploadDate: '2026-11-24T00:00:00+02:00',
           duration: 'PT36S',
           contentUrl: `${baseUrl}/media/vrap-explainer-lt.mp4`,
@@ -1204,6 +1268,8 @@ export function createPagesRouter(db, opts = {}) {
     const lookupAttempted = lookupRef.length > 0;
     const lookupTicket = lookupAttempted ? getLostFoundTicket(db, lookupRef) : null;
 
+    const theme = resolveTheme({ queryTheme: req?.query?.theme, env: runtimeEnv });
+    const redirectTo = emailConfig.redirectTo || 'darius@kiaulakis.lt';
     const bodyHtml = renderLostFoundPage({
       lang,
       availability,
@@ -1214,10 +1280,14 @@ export function createPagesRouter(db, opts = {}) {
       formToken,
       formLoadedAt: String(nowSec),
       isReadonly: emergencyStatus.mode === 'readonly',
+      emailMode: emailConfig.mode,
+      emailRedirectTo: redirectTo,
+      theme,
     });
 
     const html = renderPage(req, {
       lang,
+      theme,
       title: t(lang, 'meta.titleLostFound'),
       description: t(lang, 'meta.descriptionLostFound'),
       pathname: `/${lang}/lost-found`,
@@ -1233,7 +1303,11 @@ export function createPagesRouter(db, opts = {}) {
         page: 'lostFound',
         lang,
         i18n: {
-          emailSentNote: t(lang, 'lostFound.emailSentNote'),
+          emailSentNote:
+            emailConfig.mode === 'live'
+              ? t(lang, 'lostFound.emailSentNote')
+              : t(lang, 'lostFound.emailRedirectedNote', { email: redirectTo }),
+          emailRedirectedNote: t(lang, 'lostFound.emailRedirectedNote', { email: redirectTo }),
           emailFallbackNote: t(lang, 'lostFound.emailFallbackNote'),
           sendEmailCopyBtn: t(lang, 'lostFound.sendEmailCopyBtn'),
           rateLimitedError: t(lang, 'lostFound.rateLimitedError'),
@@ -1296,6 +1370,8 @@ export function createPagesRouter(db, opts = {}) {
       }
     }
 
+    const theme = resolveTheme({ queryTheme: req?.query?.theme, env: runtimeEnv });
+    const redirectTo = emailConfig.redirectTo || 'darius@kiaulakis.lt';
     const bodyHtml = renderLostFoundPage({
       lang,
       availability,
@@ -1306,10 +1382,14 @@ export function createPagesRouter(db, opts = {}) {
       formLoadedAt: String(nowSec),
       formValues: submittedTicket ? {} : formValues,
       isReadonly: emergencyStatus.mode === 'readonly',
+      emailMode: emailConfig.mode,
+      emailRedirectTo: redirectTo,
+      theme,
     });
 
     const html = renderPage(req, {
       lang,
+      theme,
       title: t(lang, 'meta.titleLostFound'),
       description: t(lang, 'meta.descriptionLostFound'),
       pathname: `/${lang}/lost-found`,
@@ -1325,7 +1405,11 @@ export function createPagesRouter(db, opts = {}) {
         page: 'lostFound',
         lang,
         i18n: {
-          emailSentNote: t(lang, 'lostFound.emailSentNote'),
+          emailSentNote:
+            emailConfig.mode === 'live'
+              ? t(lang, 'lostFound.emailSentNote')
+              : t(lang, 'lostFound.emailRedirectedNote', { email: redirectTo }),
+          emailRedirectedNote: t(lang, 'lostFound.emailRedirectedNote', { email: redirectTo }),
           emailFallbackNote: t(lang, 'lostFound.emailFallbackNote'),
           sendEmailCopyBtn: t(lang, 'lostFound.sendEmailCopyBtn'),
           rateLimitedError: t(lang, 'lostFound.rateLimitedError'),
@@ -1335,6 +1419,63 @@ export function createPagesRouter(db, opts = {}) {
     });
     const statusCode = submittedTicket ? (shield.allow ? 201 : 200) : submitError === t(lang, 'lostFound.rateLimitedError') ? 429 : 400;
     return res.status(statusCode).type('html').send(html);
+  });
+
+  router.get('/:lang/privacy', requireValidLang, (req, res) => {
+    const lang = req.lang;
+    const emergencyStatus = getEmergencyStatus(db);
+    const topAlerts = getTopAlerts(db, lang);
+    const dataUpdatedAt = toYmdDate(getLatestSyncIso(db));
+    const bodyHtml = renderPrivacyPage({
+      lang,
+      dataUpdatedAt,
+      refreshCadenceText: t(lang, dataRefreshKey),
+      lostFoundEmailMode: emailConfig.mode,
+    });
+    const html = renderPage(req, {
+      lang,
+      title: t(lang, 'meta.titlePrivacy'),
+      description: t(lang, 'meta.descriptionPrivacy'),
+      pathname: `/${lang}/privacy`,
+      activeNav: 'info',
+      baseUrl,
+      emergencyStatus,
+      topAlerts,
+      breadcrumbs: [
+        { name: t(lang, 'nav.plan'), url: `/${lang}/` },
+        { name: t(lang, 'footer.privacyLink'), url: `/${lang}/privacy` },
+      ],
+      bodyHtml,
+    });
+    return res.status(200).type('html').send(html);
+  });
+
+  router.get('/:lang/terms', requireValidLang, (req, res) => {
+    const lang = req.lang;
+    const emergencyStatus = getEmergencyStatus(db);
+    const topAlerts = getTopAlerts(db, lang);
+    const dataUpdatedAt = toYmdDate(getLatestSyncIso(db));
+    const bodyHtml = renderTermsPage({
+      lang,
+      dataUpdatedAt,
+      refreshCadenceText: t(lang, dataRefreshKey),
+    });
+    const html = renderPage(req, {
+      lang,
+      title: t(lang, 'meta.titleTerms'),
+      description: t(lang, 'meta.descriptionTerms'),
+      pathname: `/${lang}/terms`,
+      activeNav: 'info',
+      baseUrl,
+      emergencyStatus,
+      topAlerts,
+      breadcrumbs: [
+        { name: t(lang, 'nav.plan'), url: `/${lang}/` },
+        { name: t(lang, 'footer.termsLink'), url: `/${lang}/terms` },
+      ],
+      bodyHtml,
+    });
+    return res.status(200).type('html').send(html);
   });
 
   router.use('/:lang/*', requireValidLang, (req, res) => {

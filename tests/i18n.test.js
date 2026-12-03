@@ -227,4 +227,24 @@ describe('vrap-transit 8-language i18n pack', () => {
     assert.equal(fromBare[1].href, 'https://vrap.mpro.site/en/routes/101');
     assert.equal(fromBare[3].href, 'https://vrap.mpro.site/pl/routes/101');
   });
+
+  it('includes localized footer.createdBy templates with {author}, {mpro}, and {previd} across all 8 languages', () => {
+    const expectedPrefixes = {
+      lt: 'Sukūrė',
+      en: 'Created by',
+      ru: 'Создал',
+      pl: 'Stworzył',
+      de: 'Erstellt von',
+      fr: 'Créé par',
+      es: 'Creado por',
+      it: 'Creato da',
+    };
+    for (const lang of SUPPORTED_LANGS) {
+      const val = getDict(lang).footer?.createdBy || '';
+      assert.ok(val.includes(expectedPrefixes[lang]), `Missing localized prefix for ${lang}: ${val}`);
+      assert.ok(val.includes('{author}'), `Missing {author} token in ${lang}`);
+      assert.ok(val.includes('{mpro}'), `Missing {mpro} token in ${lang}`);
+      assert.ok(val.includes('{previd}'), `Missing {previd} token in ${lang}`);
+    }
+  });
 });

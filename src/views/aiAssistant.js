@@ -1,12 +1,14 @@
 import { t } from '../i18n/index.js';
+import { resolveTheme } from '../themes/registry.js';
 import { escapeHtml } from './helpers.js';
-import { renderCopySvg, renderExternalArrowSvg, renderSparkleSvg } from './illustrations.js';
+import { renderAssistantIconSvg, renderCopySvg, renderExternalArrowSvg } from './illustrations.js';
 
 /**
  * Render the passenger-friendly AI / DI Assistant guide page with copyable SKILL.md,
  * one-tap sample prompts, copyable MCP endpoint & config, and new-window technical links.
  */
-export function renderAiAssistantPage({ lang, baseUrl = 'https://vrap.mpro.site', skillMarkdown = '' }) {
+export function renderAiAssistantPage({ lang, baseUrl = 'https://vrap.mpro.site', skillMarkdown = '', theme = null }) {
+  const activeTheme = theme || resolveTheme();
   const origin = String(baseUrl || 'https://vrap.mpro.site').replace(/\/+$/, '');
   const mcpUrl = `${origin}/mcp`;
   const mcpConfigJson = JSON.stringify(
@@ -45,7 +47,7 @@ export function renderAiAssistantPage({ lang, baseUrl = 'https://vrap.mpro.site'
 
     <section class="card ai-hero">
       <div class="ai-hero__copy">
-        <span class="winter-badge">${renderSparkleSvg()}<span>${escapeHtml(t(lang, 'ai.badge'))}</span></span>
+        <span class="winter-badge">${renderAssistantIconSvg()}<span>${escapeHtml(t(lang, 'ai.badge'))}</span></span>
         <h1>${escapeHtml(t(lang, 'ai.title'))}</h1>
         <p class="page-head__sub">${escapeHtml(t(lang, 'ai.subtitle'))}</p>
         <div class="ai-hero__actions">
@@ -58,7 +60,7 @@ export function renderAiAssistantPage({ lang, baseUrl = 'https://vrap.mpro.site'
         </div>
       </div>
       <div class="ai-hero__art">
-        <img src="/assets/winter-ai-assistant.webp" alt="${escapeHtml(t(lang, 'ai.artAlt'))}" width="720" height="538" loading="eager">
+        <img src="${escapeHtml(activeTheme.assets.aiAssistant)}" alt="${escapeHtml(t(lang, 'ai.artAlt'))}" width="720" height="538" loading="eager">
       </div>
     </section>
 

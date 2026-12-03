@@ -20,12 +20,12 @@ export function buildPublicAiSkillMarkdown({ baseUrl = 'https://vrap.mpro.site',
 
   return `---
 name: vrap-vilnius-district-transit
-description: Look up official Vilnius District bus timetables, stops, village platforms, Registrų Centras addresses, fares, service alerts, and door-to-door routes on ${origin} via MCP 2.0 (POST /mcp) or public JSON GET endpoints. No API key or login needed for passenger queries.
+description: Look up public Vilnius District bus timetables, stops, village platforms, Registrų Centras addresses, fares, service alerts, and door-to-door routes on independent showcase ${origin} via MCP 2.0 (POST /mcp) or public JSON GET endpoints. No API key or login needed for passenger queries.
 ---
 
-# Vilnius District Bus Park (VRAP) — AI Assistant Skill
+# vrap.mpro.site — Vilnius District Bus Planner AI Skill
 
-Use this skill when a user asks about bus routes, departures, stops, addresses, fares, disruption notices, or trip planning across **Vilnius District (Vilniaus rajonas)** and connecting **Vilnius City (JUDU)** stops.
+Use this independent showcase skill (published on \`${origin}\` using public VRAP and data.gov.lt open datasets; not an official SĮ „Vilniaus rajono autobusų parkas“ portal) when a user asks about bus routes, departures, stops, addresses, fares, disruption notices, or trip planning across **Vilnius District (Vilniaus rajonas)** and connecting **Vilnius City (JUDU)** stops.
 
 - Portal (8 languages: \`lt\`, \`en\`, \`pl\`, \`ru\`, \`de\`, \`fr\`, \`es\`, \`it\`): ${origin}/lt/
 - Coverage currently indexed: ${routeCount} VRAP regional routes, ${stopCount} stops (+ Registrų Centras address registry & JUDU city connectors)

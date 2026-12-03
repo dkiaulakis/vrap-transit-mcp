@@ -74,23 +74,44 @@ export function renderWinterBusTrack({ greeting, buttonAria }) {
       <div class="winter-bus-lane">
         <button type="button" class="winter-bus-btn" data-greeting="${escapeHtml(greeting)}" aria-label="${escapeHtml(buttonAria)}">
           <svg class="winter-bus-svg" width="84" height="36" viewBox="0 0 84 36" aria-hidden="true">
-            <rect x="4" y="5" width="68" height="23" rx="6" fill="#0E4D44"/>
-            <rect x="4" y="21" width="68" height="7" rx="3" fill="#B41F24"/>
-            <path d="M12 4 C24 2, 48 2, 62 4 L60 6 L12 6 Z" fill="#FFFFFF"/>
-            <rect x="10" y="9" width="11" height="9" rx="2" fill="#FEF3C7"/>
-            <rect x="24" y="9" width="11" height="9" rx="2" fill="#FEF3C7"/>
-            <rect x="38" y="9" width="11" height="9" rx="2" fill="#FEF3C7"/>
-            <path d="M53 9 H65 L68 18 H53 Z" fill="#FDE68A"/>
-            <circle cx="71" cy="22" r="3" fill="#F59E0B"/>
-            <polygon class="winter-bus-beam" points="73,20 84,16 84,28 73,24" fill="#FDE68A" opacity="0.45"/>
-            <circle cx="20" cy="29" r="5" fill="#1F2937"/>
-            <circle cx="20" cy="29" r="2.2" fill="#CBD5E1"/>
-            <circle cx="57" cy="29" r="5" fill="#1F2937"/>
-            <circle cx="57" cy="29" r="2.2" fill="#CBD5E1"/>
+            <rect x="4" y="5" width="68" height="23" rx="6" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.4"/>
+            <path d="M5 7 Q5 5 8 5 H68 Q72 5 72 8 V19 H4 V8 Z" fill="#0F172A"/>
+            <rect x="22" y="2" width="28" height="4" rx="2" fill="#E2E8F0" stroke="#94A3B8" stroke-width="0.6"/>
+            <rect x="4" y="24" width="68" height="2.2" rx="1" fill="#0E4D44"/>
+            <rect x="9" y="8" width="12" height="9" rx="1.8" fill="#1E293B"/>
+            <rect x="24" y="8" width="12" height="9" rx="1.8" fill="#1E293B"/>
+            <rect x="39" y="8" width="12" height="9" rx="1.8" fill="#1E293B"/>
+            <path d="M54 8 H68 L70 18 H54 Z" fill="#334155"/>
+            <rect x="70" y="19" width="2.5" height="6" rx="1" fill="#F59E0B"/>
+            <polygon class="winter-bus-beam" points="73,18 84,14 84,26 73,24" fill="#FDE68A" opacity="0.5"/>
+            <circle cx="20" cy="29" r="5" fill="#111827"/>
+            <circle cx="20" cy="29" r="2.2" fill="#E2E8F0"/>
+            <circle cx="57" cy="29" r="5" fill="#111827"/>
+            <circle cx="57" cy="29" r="2.2" fill="#E2E8F0"/>
           </svg>
         </button>
       </div>
     </div>
     <p id="winter-bus-toast" class="winter-bus-toast" role="status" aria-live="polite" hidden></p>
   </section>`;
+}
+
+/** Crisp geometric AI/terminal icon replacing decorative SaaS sparkles. */
+export function renderAssistantIconSvg(className = 'ui-icon') {
+  return `<svg class="${className}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><polyline points="8 9 11 12 8 15"/><line x1="13" y1="15" x2="16" y2="15"/></svg>`;
+}
+
+/** Render seasonal/holiday badge icon matched to active theme template. */
+export function renderSeasonIconSvg(theme, className = 'ui-icon') {
+  const id = theme?.id || 'christmas';
+  if (id === 'christmas') {
+    return `<svg class="${className}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 6 10 9 10 4 17 11 17 11 22 13 22 13 17 20 17 15 10 18 10 12 2"/></svg>`;
+  }
+  if (id === 'spring' || id === 'summer') {
+    return `<svg class="${className}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/></svg>`;
+  }
+  if (id === 'autumn') {
+    return `<svg class="${className}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>`;
+  }
+  return renderSnowflakeSvg(className);
 }

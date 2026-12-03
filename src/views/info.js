@@ -1,4 +1,5 @@
 import { t } from '../i18n/index.js';
+import { resolveTheme } from '../themes/registry.js';
 import {
   cleanLegacyWpText,
   escapeHtml,
@@ -125,7 +126,9 @@ export function renderInfoPage({
   sitePages = [],
   contradictions = [],
   auditMeta = [],
+  theme = null,
 }) {
+  const activeTheme = theme || resolveTheme();
   const rentalPages = sitePages.filter((p) => RENTAL_SLUGS.has(p.slug));
   const governancePages = sitePages.filter(
     (p) => !RENTAL_SLUGS.has(p.slug) && !EXCLUDED_FROM_INFO_SECTIONS.has(p.slug),
@@ -312,16 +315,28 @@ export function renderInfoPage({
     <section class="section" id="sec-video">
       <h2>${escapeHtml(t(lang, 'info.videoHeading'))}</h2>
       <div class="card video-card">
-        <video class="explainer-video" controls playsinline preload="metadata" poster="/assets/winter-bus-hero.webp" aria-label="${escapeHtml(t(lang, 'info.videoHeading'))}">
+        <video id="info-explainer-video" class="explainer-video" controls playsinline preload="metadata" poster="${escapeHtml(activeTheme.assets.busHero)}" aria-label="${escapeHtml(t(lang, 'info.videoHeading'))}">
           <source src="/media/vrap-explainer-lt.mp4" type="video/mp4">
-          <track kind="captions" srclang="lt" label="Lietuvių" src="/media/vrap-explainer-lt.vtt"${lang === 'lt' ? ' default' : ''}>
-          <track kind="subtitles" srclang="en" label="English" src="/media/vrap-explainer-en.vtt"${lang !== 'lt' ? ' default' : ''}>
+          <track kind="captions" srclang="lt" label="Lietuvių" src="/media/vrap-explainer-lt.vtt">
+          <track kind="subtitles" srclang="en" label="English" src="/media/vrap-explainer-en.vtt">
         </video>
         <div class="video-card__foot">
           <p class="muted-note">${escapeHtml(t(lang, 'info.videoCaption'))}</p>
-          <a class="btn btn--secondary btn--sm" href="/media/vrap-explainer-lt.mp4" target="_blank" rel="noopener noreferrer">
-            <span>${escapeHtml(t(lang, 'info.videoOpenNewTab'))}</span>${renderExternalArrowSvg()}
-          </a>
+          <div class="video-card__actions">
+            <button
+              type="button"
+              id="info-video-cc-toggle"
+              class="btn btn--secondary btn--sm btn-cc"
+              data-video-cc-toggle="info-explainer-video"
+              data-lang="${escapeHtml(lang)}"
+              data-label-show="${escapeHtml(t(lang, 'info.captionsShow'))}"
+              data-label-hide="${escapeHtml(t(lang, 'info.captionsHide'))}"
+              aria-pressed="false"
+            >${escapeHtml(t(lang, 'info.captionsShow'))}</button>
+            <a class="btn btn--secondary btn--sm" href="/media/vrap-explainer-lt.mp4" target="_blank" rel="noopener noreferrer">
+              <span>${escapeHtml(t(lang, 'info.videoOpenNewTab'))}</span>${renderExternalArrowSvg()}
+            </a>
+          </div>
         </div>
         <details class="video-transcript">
           <summary>${escapeHtml(t(lang, 'info.videoTranscriptToggle'))}</summary>

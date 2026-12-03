@@ -6,6 +6,7 @@ import {
   getContactAvailability,
   createLostFoundTicket,
   getLostFoundTicket,
+  purgeExpiredLostFoundPii,
   submitLostFoundTicket,
   buildLostFoundMailtoHref,
 } from './lostFoundService.js';
@@ -49,8 +50,20 @@ test('lostFoundService: getContactAvailability computes Europe/Vilnius windows a
   assert.equal(satEvening.office.nextOpenLabel, 'Monday 08:00');
 });
 
-test('lostFoundService: createLostFoundTicket validates payload and generates unique VRAP-LF-XXXXXX', () => {
+test('lostFoundService: createLostFoundTicket validates payload, privacyConsent, and generates unique VRAP-LF-XXXXXX', () => {
   const db = createMemDb();
+
+  // Missing privacy consent must fail validation
+  assert.throws(
+    () =>
+      createLostFoundTicket(db, {
+        itemCategory: 'bag',
+        lostDate: '2026-11-24',
+        description: 'Black backpack left on rear seat',
+        contactPhone: '+37060000001'
+      }),
+    /privacy/i
+  );
 
   // Missing reply channel
   assert.throws(
@@ -58,7 +71,8 @@ test('lostFoundService: createLostFoundTicket validates payload and generates un
       createLostFoundTicket(db, {
         itemCategory: 'bag',
         lostDate: '2026-11-24',
-        description: 'Black backpack left on rear seat'
+        description: 'Black backpack left on rear seat',
+        privacyConsent: true
       }),
     /At least one reply channel/
   );
@@ -70,7 +84,8 @@ test('lostFoundService: createLostFoundTicket validates payload and generates un
         itemCategory: 'keys',
         lostDate: '2026-11-24',
         description: 'keys',
-        contactPhone: '+37060000001'
+        contactPhone: '+37060000001',
+        privacyConsent: true
       }),
     /at least 8/
   );
@@ -85,6 +100,7 @@ test('lostFoundService: createLostFoundTicket validates payload and generates un
     contactName: 'Jonas',
     contactPhone: '+37061234567',
     contactEmail: 'jonas@example.lt',
+    privacyConsent: '1',
     lang: 'lt'
   });
 
@@ -119,6 +135,7 @@ test('lostFoundService: submitLostFoundTicket deduplicates rapid double-submits,
     description: 'Pilka kuprinė su nešiojamuoju kompiuteriu ant galinės sėdynės',
     contactName: 'Rasa',
     contactEmail: 'rasa@example.lt',
+    privacyConsent: true,
     lang: 'lt',
   };
 
@@ -148,5 +165,44 @@ test('lostFoundService: submitLostFoundTicket deduplicates rapid double-submits,
   const mailto = buildLostFoundMailtoHref(first.ticket, 'lt');
   assert.ok(mailto.startsWith('mailto:info@vrap.lt?'));
   assert.ok(mailto.includes(encodeURIComponent(first.ticket.refCode)));
+  db.close();
+});
+
+test('lostFoundService: purgeExpiredLostFoundPii scrubs PII older than retention days while preserving fresh tickets', () => {
+  const db = createMemDb();
+  const fresh = createLostFoundTicket(db, {
+    itemCategory: 'phone',
+    lostDate: '2026-11-30',
+    description: 'Black smartphone in matte case',
+    contactName: 'Tomas',
+    contactPhone: '+37061111111',
+    contactEmail: 'tomas@example.lt',
+    privacyConsent: true,
+    lang: 'lt',
+  });
+  const old = createLostFoundTicket(db, {
+    itemCategory: 'keys',
+    lostDate: '2026-10-01',
+    description: 'Set of three house keys',
+    contactName: 'Ona',
+    contactPhone: '+37062222222',
+    contactEmail: 'ona@example.lt',
+    privacyConsent: true,
+    lang: 'lt',
+  }, { clientIp: '203.0.113.10' });
+
+  db.prepare(`UPDATE lost_found_tickets SET created_at = datetime('now', '-20 days') WHERE ref_code = ?`).run(old.refCode);
+  const purged = purgeExpiredLostFoundPii(db, 14);
+  assert.equal(purged, 1);
+
+  const oldRow = db.prepare('SELECT contact_name, contact_phone, contact_email, client_ip_hash FROM lost_found_tickets WHERE ref_code = ?').get(old.refCode);
+  assert.equal(oldRow.contact_name, null);
+  assert.equal(oldRow.contact_phone, null);
+  assert.equal(oldRow.contact_email, null);
+  assert.equal(oldRow.client_ip_hash, null);
+
+  const freshRow = db.prepare('SELECT contact_phone, contact_email FROM lost_found_tickets WHERE ref_code = ?').get(fresh.refCode);
+  assert.equal(freshRow.contact_phone, '+37061111111');
+  assert.equal(freshRow.contact_email, 'tomas@example.lt');
   db.close();
 });

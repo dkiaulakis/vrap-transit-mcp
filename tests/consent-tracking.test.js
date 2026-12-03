@@ -60,7 +60,6 @@ function createConsentHarness(cfg, initialCookies = '') {
     'vrap-consent-reopen': makeEl('vrap-consent-reopen'),
     'vrap-consent-functional': makeEl('vrap-consent-functional'),
     'vrap-consent-analytics': makeEl('vrap-consent-analytics'),
-    'vrap-consent-marketing': makeEl('vrap-consent-marketing'),
     'vrap-consent-gpc-note': makeEl('vrap-consent-gpc-note'),
     '__close_settings__': makeEl('__close_settings__'),
   };
@@ -121,10 +120,11 @@ function createConsentHarness(cfg, initialCookies = '') {
 
   const win = {
     document: doc,
-    location: { protocol: 'https:', hostname: 'vrap.mpro.site' },
+    location: { protocol: 'https:', hostname: 'vrap.mpro.site', origin: 'https://vrap.mpro.site', pathname: '/lt/', search: '?from=Namai+5&to=Darbas' },
     localStorage: {
       getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
       setItem: (k, v) => storageMap.set(k, String(v)),
+      removeItem: (k) => storageMap.delete(k),
     },
   };
   win.window = win;
@@ -145,6 +145,7 @@ function createConsentHarness(cfg, initialCookies = '') {
     win,
     doc,
     elements,
+    storageMap,
     appendedScripts,
     cookieWrites,
     click(id) {
@@ -196,7 +197,9 @@ test('consent-tracking loads GTM single-loader + Clarity + vrap_consent_updated 
   );
   assert.ok(updatedEvent);
   assert.equal(updatedEvent.analytics_storage, 'granted');
-  assert.equal(updatedEvent.ad_storage, 'granted');
+  assert.equal(updatedEvent.ad_storage, 'denied', 'ad_storage must stay permanently denied on ad-free showcase');
+  assert.equal(updatedEvent.personalization_storage, 'denied');
+  assert.ok(harness.storageMap.has('vrap_cookie_consent_v2'), 'Consent v2 key must be persisted');
 
   // Revoke consent
   const clarityCalls = [];
@@ -253,3 +256,43 @@ test('consent-tracking loads GTM single-loader + Clarity + vrap_consent_updated 
     );
   }
 });
+
+test('consent-tracking enforces zero-PII mode on PostHog, Matomo, and GA4 after Accept', () => {
+  const harness = createConsentHarness({
+    matomoUrl: 'https://analytics.mainstreampro.cloud',
+    matomoSiteId: '16',
+    posthogHost: 'https://analytics.mainstreampro.cloud',
+    posthogKey: 'phc_TestKey1234567890123456',
+    ga4Id: 'G-TEST1234',
+  });
+
+  harness.click('vrap-consent-accept');
+
+  // Matomo must disableCookies and strip query params (?from=Namai 5&to=Darbas)
+  assert.ok(Array.isArray(harness.win._paq));
+  assert.ok(harness.win._paq.some((cmd) => cmd[0] === 'disableCookies'), 'Matomo must push disableCookies');
+  assert.ok(harness.win._paq.some((cmd) => cmd[0] === 'setDoNotTrack' && cmd[1] === true));
+  assert.ok(
+    harness.win._paq.some((cmd) => cmd[0] === 'setCustomUrl' && cmd[1] === 'https://vrap.mpro.site/lt/'),
+    'Matomo must strip search query PII via setCustomUrl',
+  );
+
+  // PostHog init must disable session recording, autocapture, heatmaps, and persist in memory only
+  assert.ok(harness.win.posthog && Array.isArray(harness.win.posthog._i) && harness.win.posthog._i.length === 1);
+  const phInitOpts = harness.win.posthog._i[0][1];
+  assert.equal(phInitOpts.disable_session_recording, true);
+  assert.equal(phInitOpts.autocapture, false);
+  assert.equal(phInitOpts.enable_heatmaps, false);
+  assert.equal(phInitOpts.persistence, 'memory');
+  assert.equal(phInitOpts.capture_pageview, false);
+  assert.ok(Array.isArray(phInitOpts.property_denylist) && phInitOpts.property_denylist.includes('$ip'));
+
+  // Direct GA4 must disable signals/personalization and pass stripped pathname
+  const gaConfig = harness.win.dataLayer.find((entry) => entry && entry[0] === 'config' && entry[1] === 'G-TEST1234');
+  assert.ok(gaConfig);
+  assert.equal(gaConfig[2].anonymize_ip, true);
+  assert.equal(gaConfig[2].allow_google_signals, false);
+  assert.equal(gaConfig[2].allow_ad_personalization_signals, false);
+  assert.equal(gaConfig[2].page_location, 'https://vrap.mpro.site/lt/');
+});
+

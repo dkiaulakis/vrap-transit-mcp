@@ -1,13 +1,15 @@
 import { t } from '../i18n/index.js';
 import { normalizeWalkRadiusM } from '../services/plannerEngine.js';
+import { resolveTheme } from '../themes/registry.js';
 import { contrastTextForHex, escapeHtml, formatEur, pickCorridorTitle, renderExpandMapButton } from './helpers.js';
 import {
   renderArrowRightSvg,
+  renderAssistantIconSvg,
   renderCloseSvg,
   renderExternalArrowSvg,
   renderMapPinSvg,
+  renderSeasonIconSvg,
   renderSnowflakeSvg,
-  renderSparkleSvg,
   renderSwapArrowsSvg,
   renderWalkSvg,
   renderWinterBusTrack,
@@ -29,6 +31,7 @@ export function buildPlannerFaq(lang, tariffRule = null) {
   const rate = tariffRule ? Number(tariffRule.rate_per_km_eur).toFixed(2) : '0.09';
   const minSub = tariffRule ? Number(tariffRule.min_suburban_eur).toFixed(2) : '1.00';
   const cityFlat = tariffRule ? Number(tariffRule.city_flat_eur).toFixed(2) : '1.00';
+  const ensureQ = (s) => (/\?\s*$/.test(String(s || '')) ? String(s).trim() : `${String(s).trim()}?`);
 
   return [
     {
@@ -36,12 +39,32 @@ export function buildPlannerFaq(lang, tariffRule = null) {
       a: t(lang, 'planner.faqOverviewA'),
     },
     {
-      q: `${t(lang, 'planner.estimatedFare')} — ${t(lang, 'info.t3410Title')}`,
+      q: ensureQ(`${t(lang, 'planner.estimatedFare')} — ${t(lang, 'info.t3410Title')}`),
       a: `${rate} € / km (${t(lang, 'info.tariffHeaders.minSuburban')}: ${minSub} €, ${t(lang, 'info.tariffHeaders.cityFlat')}: ${cityFlat} €). ${t(lang, 'planner.halfFare')} / ${t(lang, 'planner.discount80')} / ${t(lang, 'planner.studentFare')}.`,
     },
     {
-      q: t(lang, 'lostFound.title'),
+      q: ensureQ(t(lang, 'lostFound.title')),
       a: `${t(lang, 'lostFound.honestDriverNote')} ${t(lang, 'info.dispatchHeading')}: +370 5 237 1837 (${t(lang, 'info.dispatchHours')}). ${t(lang, 'info.officeHeading')}: +370 5 238 1047 (${t(lang, 'info.officeHours')}).`,
+    },
+    {
+      q: t(lang, 'planner.faqAddrQ'),
+      a: t(lang, 'planner.faqAddrA'),
+    },
+    {
+      q: t(lang, 'planner.faqQrQ'),
+      a: t(lang, 'planner.faqQrA'),
+    },
+    {
+      q: t(lang, 'planner.faqAccessQ'),
+      a: t(lang, 'planner.faqAccessA'),
+    },
+    {
+      q: t(lang, 'planner.faqIndependentQ'),
+      a: t(lang, 'planner.faqIndependentA'),
+    },
+    {
+      q: t(lang, 'planner.faqPrivacyFreshnessQ'),
+      a: t(lang, 'planner.faqPrivacyFreshnessA'),
     },
   ];
 }
@@ -277,7 +300,10 @@ export function renderPlannerPage({
   corridors = [],
   tariffRule = null,
   serviceMeta = {},
+  theme = null,
 }) {
+  const activeTheme = theme || resolveTheme();
+  const hasSnowEffect = Boolean(activeTheme?.effects?.snow);
   const fromVal = resolvedFrom?.label || planResult?.from?.label || query.from || '';
   const toVal = resolvedTo?.label || planResult?.to?.label || query.to || '';
   const fromIdVal = query.fromId || resolvedFrom?.id || planResult?.from?.id || (/^(?:stop|rc|hub):/.test(String(query.from || '')) ? query.from : '');
@@ -433,21 +459,43 @@ export function renderPlannerPage({
 
   return `
   <section class="hero-planner${hasItineraries ? ' hero-planner--has-results' : ''}">
-    <canvas id="winter-snow-canvas" class="winter-snow-canvas" aria-hidden="true"></canvas>
+    ${hasSnowEffect ? '<canvas id="winter-snow-canvas" class="winter-snow-canvas" aria-hidden="true"></canvas>' : ''}
     <div class="container hero-planner__container">
       <div class="hero-stage">
         <div class="hero-planner__intro">
           <div class="hero-season-row">
-            <span class="winter-badge">${renderSnowflakeSvg()}<span>${escapeHtml(t(lang, 'planner.winterSeasonBadge'))}</span></span>
-            <button type="button" id="snow-toggle-btn" class="snow-toggle-btn" aria-pressed="true" title="${escapeHtml(t(lang, 'planner.snowToggleAria'))}">
+            <span class="winter-badge">${renderSeasonIconSvg(activeTheme)}<span>${escapeHtml(t(lang, activeTheme.badgeKey))}</span></span>
+            ${hasSnowEffect ? `<button type="button" id="snow-toggle-btn" class="snow-toggle-btn" aria-pressed="true" title="${escapeHtml(t(lang, 'planner.snowToggleAria'))}">
               ${renderSnowflakeSvg()}<span>${escapeHtml(t(lang, 'planner.snowToggleOn'))}</span>
-            </button>
+            </button>` : ''}
           </div>
           <h1>${escapeHtml(t(lang, 'planner.headline'))}</h1>
           <p class="hero-planner__sub">${escapeHtml(t(lang, 'planner.subtitle'))}</p>
         </div>
         <div class="hero-art-card">
-          <img src="/assets/winter-bus-hero.webp" alt="${escapeHtml(t(lang, 'planner.heroArtAlt'))}" width="960" height="536" loading="eager" fetchpriority="high">
+          <a
+            href="/media/vrap-explainer-lt.mp4"
+            id="hero-video-trigger"
+            class="hero-art-card__trigger"
+            role="button"
+            aria-haspopup="dialog"
+            aria-controls="hero-video-modal"
+            aria-label="${escapeHtml(t(lang, 'info.tabs.explainerVideo'))}: ${escapeHtml(t(lang, 'info.videoHeading'))}"
+            title="${escapeHtml(t(lang, 'info.videoHeading'))}"
+            data-video-src="/media/vrap-explainer-lt.mp4"
+            data-track-lt="/media/vrap-explainer-lt.vtt"
+            data-track-en="/media/vrap-explainer-en.vtt"
+            data-lang="${escapeHtml(lang)}"
+            data-mpro-track-action="hero_video_open"
+            data-mpro-track-category="video"
+          >
+            <img src="${escapeHtml(activeTheme.assets.busHero)}" alt="${escapeHtml(t(lang, 'planner.heroArtAlt'))}" width="960" height="536" loading="eager" fetchpriority="high">
+            <span class="hero-art-card__play" aria-hidden="true">
+              <span class="hero-art-card__play-badge">
+                <svg class="hero-art-card__play-icon" viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><polygon points="8,5 20,12 8,19"/></svg>
+              </span>
+            </span>
+          </a>
         </div>
       </div>
 
@@ -472,6 +520,14 @@ export function renderPlannerPage({
               <div class="autocomplete-list" role="listbox" hidden></div>
             </div>
           </div>
+        </div>
+
+        <div class="planner-actions">
+          <button type="submit" class="btn btn--primary btn--lg">${escapeHtml(t(lang, 'planner.searchBtn'))}</button>
+          <a href="/${escapeHtml(lang)}/" id="clear-plan-btn" class="btn btn--ghost">${escapeHtml(t(lang, 'planner.clearBtn'))}</a>
+          <button type="button" id="toggle-map-btn" class="btn btn--secondary" aria-expanded="false" aria-controls="planner-map-shell" data-mpro-track-action="map_toggle" data-mpro-track-category="planner">
+            ${escapeHtml(t(lang, 'planner.mapToggleShow'))}
+          </button>
         </div>
 
         <details class="planner-more-options"${viaList.length > 0 || modeVal === 'arrive_by' || walkRadiusVal !== 1000 ? ' open' : ''}>
@@ -521,19 +577,11 @@ export function renderPlannerPage({
           </div>
         </details>
 
-        <div class="planner-actions">
-          <button type="submit" class="btn btn--primary btn--lg">${escapeHtml(t(lang, 'planner.searchBtn'))}</button>
-          <a href="/${escapeHtml(lang)}/" id="clear-plan-btn" class="btn btn--ghost">${escapeHtml(t(lang, 'planner.clearBtn'))}</a>
-          <button type="button" id="toggle-map-btn" class="btn btn--secondary" aria-expanded="false" aria-controls="planner-map-shell" data-mpro-track-action="map_toggle" data-mpro-track-category="planner">
-            ${escapeHtml(t(lang, 'planner.mapToggleShow'))}
-          </button>
-        </div>
-
         <div class="quick-routes" aria-label="${escapeHtml(t(lang, 'planner.popularTripsLabel'))}">
           <span class="quick-routes__label">${escapeHtml(t(lang, 'planner.popularTripsLabel'))}:</span>
           ${QUICK_ROUTES.map(
             (q) =>
-              `<button type="button" class="quick-route-chip js-quick-route" data-quick-from="${escapeHtml(q.from)}" data-quick-from-id="${escapeHtml(q.fromId)}" data-quick-to="${escapeHtml(q.to)}" data-mpro-track-action="quick_route_click" data-mpro-track-category="planner" data-mpro-track-name="${escapeHtml(q.label)}">${escapeHtml(q.label)}</button>`,
+              `<button type="button" class="quick-route-chip js-quick-route" lang="lt" translate="no" data-quick-from="${escapeHtml(q.from)}" data-quick-from-id="${escapeHtml(q.fromId)}" data-quick-to="${escapeHtml(q.to)}" data-mpro-track-action="quick_route_click" data-mpro-track-category="planner" data-mpro-track-name="${escapeHtml(q.label)}"><span lang="lt" translate="no">${escapeHtml(q.from)}</span> ${renderArrowRightSvg()} <span lang="lt" translate="no">${escapeHtml(q.to)}</span></button>`,
           ).join('')}
         </div>
 
@@ -547,7 +595,7 @@ export function renderPlannerPage({
   <div class="container">
     ${resultsSectionHtml}
 
-    <section id="planner-map-shell" class="card map-shell" hidden>
+    <section id="planner-map-shell" class="card map-shell" hidden="until-found">
       <div class="map-shell__bar">
         <div>
           <strong>${escapeHtml(t(lang, 'planner.mapRouteHeading'))}</strong>
@@ -574,7 +622,7 @@ export function renderPlannerPage({
         <span class="map-legend__item"><span class="map-legend__dot map-legend__dot--city" aria-hidden="true"></span>${escapeHtml(t(lang, 'planner.mapLegendCityBus'))}</span>
         <span class="map-legend__item"><span class="map-legend__dot map-legend__dot--trolleybus" aria-hidden="true"></span>${escapeHtml(t(lang, 'planner.mapLegendTrolleybus'))}</span>
         <span class="map-legend__item"><span class="map-legend__line--walk" aria-hidden="true"></span>${escapeHtml(t(lang, 'planner.mapLegendWalk'))}</span>
-        <span class="map-legend__item"><span class="map-legend__arrow" aria-hidden="true">➤</span>${escapeHtml(t(lang, 'planner.mapLegendDirection'))}</span>
+        <span class="map-legend__item"><span class="map-legend__arrow" aria-hidden="true">${renderArrowRightSvg()}</span>${escapeHtml(t(lang, 'planner.mapLegendDirection'))}</span>
       </div>
       <p class="muted-note map-shell__meta">${escapeHtml(t(lang, 'planner.mapAttributionNote'))}</p>
     </section>
@@ -588,9 +636,10 @@ export function renderPlannerPage({
 
     <section class="section">
       <div class="section-head">
-        <h2>${escapeHtml(t(lang, 'routes.corridorsHeading'))}</h2>
+        <h2>${escapeHtml(t(lang, 'planner.corridorsHeadingQ'))}</h2>
         <a href="/${escapeHtml(lang)}/routes" class="text-link">${escapeHtml(t(lang, 'routes.allRoutesHeading'))} ${renderArrowRightSvg()}</a>
       </div>
+      <p class="section-capsule">${escapeHtml(t(lang, 'planner.corridorsCapsule'))}</p>
       <div class="corridor-grid">
         ${corridors
           .map((c) => {
@@ -612,22 +661,118 @@ export function renderPlannerPage({
       </div>
     </section>
 
+    <section class="section fare-guide-section" aria-labelledby="guide-heading">
+      <h2 id="guide-heading">${escapeHtml(t(lang, 'planner.guideHeading'))}</h2>
+      <p class="section-capsule">${escapeHtml(t(lang, 'planner.guideCapsule'))}</p>
+      <div class="card fare-guide-card">
+        <h3>${escapeHtml(t(lang, 'planner.guideStepsHeading'))}</h3>
+        <ol class="guide-steps">
+          <li>${escapeHtml(t(lang, 'planner.guideStep1'))}</li>
+          <li>${escapeHtml(t(lang, 'planner.guideStep2'))}</li>
+          <li>${escapeHtml(t(lang, 'planner.guideStep3'))}</li>
+        </ol>
+        <ul class="guide-facts-list">
+          <li>${escapeHtml(t(lang, 'planner.guideBullet1'))}</li>
+          <li>${escapeHtml(t(lang, 'planner.guideBullet2'))}</li>
+          <li>${escapeHtml(t(lang, 'planner.guideBullet3'))}</li>
+        </ul>
+        <blockquote class="fare-quote">
+          ${escapeHtml(t(lang, 'planner.fareQuoteText'))}
+          <footer><cite><a href="https://www.vrsa.lt" target="_blank" rel="noopener noreferrer">vrsa.lt — T3-410 (2025-11-28)</a></cite></footer>
+        </blockquote>
+        <div class="table-wrap">
+          <table class="fare-table" aria-label="${escapeHtml(t(lang, 'planner.fareTableCaption'))}">
+            <caption class="fare-table__caption">${escapeHtml(t(lang, 'planner.fareTableCaption'))}</caption>
+            <thead>
+              <tr>
+                <th>${escapeHtml(t(lang, 'planner.fareColType'))}</th>
+                <th>${escapeHtml(t(lang, 'planner.fareColFull'))}</th>
+                <th>${escapeHtml(t(lang, 'planner.fareColDisc50'))}</th>
+                <th>${escapeHtml(t(lang, 'planner.fareColDisc80'))}</th>
+                <th>${escapeHtml(t(lang, 'planner.fareColSource'))}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>${escapeHtml(t(lang, 'planner.fareRowSingleTitle'))}</td>
+                <td class="tabular-nums">1.00 €</td>
+                <td class="tabular-nums">0.50 €</td>
+                <td class="tabular-nums">0.20 €</td>
+                <td><a href="https://www.vrsa.lt" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, 'planner.fareRowSingleSource'))} ${renderExternalArrowSvg()}</a></td>
+              </tr>
+              <tr>
+                <td>${escapeHtml(t(lang, 'planner.fareRowKmTitle'))}</td>
+                <td class="tabular-nums">0.09 €/km</td>
+                <td class="tabular-nums">0.045 €/km</td>
+                <td class="tabular-nums">0.018 €/km</td>
+                <td><a href="https://www.vrap.lt" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, 'planner.fareRowKmSource'))} ${renderExternalArrowSvg()}</a></td>
+              </tr>
+              <tr>
+                <td>${escapeHtml(t(lang, 'planner.fareRowMonthlyTitle'))}</td>
+                <td class="tabular-nums">28.00 €–48.00 €</td>
+                <td class="tabular-nums">14.00 €–24.00 €</td>
+                <td class="tabular-nums">5.60 €–9.60 €</td>
+                <td>${escapeHtml(t(lang, 'planner.fareRowMonthlySource'))}</td>
+              </tr>
+              <tr>
+                <td>${escapeHtml(t(lang, 'planner.fareRowNetworkTitle'))}</td>
+                <td class="tabular-nums">${escapeHtml(t(lang, 'planner.fareRowNetworkValue'))}</td>
+                <td class="tabular-nums">—</td>
+                <td class="tabular-nums">—</td>
+                <td><a href="https://data.gov.lt" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, 'planner.fareRowNetworkSource'))} ${renderExternalArrowSvg()}</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="${escapeHtml(t(lang, 'planner.compareTableCaption'))}">
+          <table class="fare-table" aria-label="${escapeHtml(t(lang, 'planner.compareTableCaption'))}">
+            <caption class="fare-table__caption">${escapeHtml(t(lang, 'planner.compareTableCaption'))}</caption>
+            <thead>
+              <tr>
+                <th>${escapeHtml(t(lang, 'planner.compareColFeature'))}</th>
+                <th>vrap.mpro.site</th>
+                <th>vrap.lt</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>${escapeHtml(t(lang, 'planner.compareRowSearchLabel'))}</td>
+                <td>${escapeHtml(t(lang, 'planner.compareRowSearchShowcase'))}</td>
+                <td>${escapeHtml(t(lang, 'planner.compareRowSearchCarrier'))}</td>
+              </tr>
+              <tr>
+                <td>${escapeHtml(t(lang, 'planner.compareRowQrLabel'))}</td>
+                <td>${escapeHtml(t(lang, 'planner.compareRowQrShowcase'))}</td>
+                <td>${escapeHtml(t(lang, 'planner.compareRowQrCarrier'))}</td>
+              </tr>
+              <tr>
+                <td>${escapeHtml(t(lang, 'planner.compareRowLangLabel'))}</td>
+                <td>${escapeHtml(t(lang, 'planner.compareRowLangShowcase'))}</td>
+                <td>${escapeHtml(t(lang, 'planner.compareRowLangCarrier'))}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <section class="section">
       <div class="card ai-promo-card">
         <div class="ai-promo-card__copy">
-          <span class="winter-badge">${renderSparkleSvg()}<span>${escapeHtml(t(lang, 'ai.badge'))}</span></span>
+          <span class="winter-badge">${renderAssistantIconSvg()}<span>${escapeHtml(t(lang, 'ai.badge'))}</span></span>
           <h2>${escapeHtml(t(lang, 'planner.aiPromoTitle'))}</h2>
           <p class="muted-note">${escapeHtml(t(lang, 'planner.aiPromoBody'))}</p>
-          <a class="btn btn--primary" href="/${escapeHtml(lang)}/ai">${escapeHtml(t(lang, 'planner.aiPromoCta'))}</a>
+          <a class="btn btn--secondary" href="/${escapeHtml(lang)}/ai">${escapeHtml(t(lang, 'planner.aiPromoCta'))}</a>
         </div>
         <div class="ai-promo-card__art">
-          <img src="/assets/winter-ai-assistant.webp" alt="${escapeHtml(t(lang, 'ai.artAlt'))}" width="720" height="538" loading="lazy">
+          <img src="${escapeHtml(activeTheme.assets.aiAssistant)}" alt="${escapeHtml(t(lang, 'ai.artAlt'))}" width="720" height="538" loading="lazy">
         </div>
       </div>
     </section>
 
     <section class="section faq-section" aria-labelledby="faq-heading">
-      <h2 id="faq-heading">${escapeHtml(t(lang, 'info.title'))}</h2>
+      <h2 id="faq-heading">${escapeHtml(t(lang, 'planner.faqSectionHeading'))}</h2>
+      <p class="section-capsule">${escapeHtml(t(lang, 'planner.faqSectionCapsule'))}</p>
       <div class="faq-grid">
         ${faqs
           .map(
@@ -652,6 +797,7 @@ export function renderPlannerPage({
             <h2 id="service-facts-heading">${escapeHtml(t(lang, 'planner.serviceFactsHeading'))}</h2>
             <span class="muted-note tabular-nums">${escapeHtml(t(lang, 'planner.dataUpdatedLabel'))}: <time datetime="${escapeHtml(updatedIso)}">${escapeHtml(updatedDate)}</time></span>
           </div>
+          <p class="section-capsule">${escapeHtml(t(lang, 'planner.serviceFactsCapsule'))}</p>
           <div class="site-facts__grid">
             <div class="site-facts__item">
               <span class="site-facts__label">${escapeHtml(t(lang, 'planner.routesCountLabel'))}</span>
@@ -674,10 +820,46 @@ export function renderPlannerPage({
             <strong>${escapeHtml(t(lang, 'planner.officialSourcesLabel'))}:</strong>
             <a href="https://www.vrap.lt" target="_blank" rel="noopener noreferrer">vrap.lt ${renderExternalArrowSvg()}</a> ·
             <a href="https://www.vrsa.lt" target="_blank" rel="noopener noreferrer">vrsa.lt ${renderExternalArrowSvg()}</a> ·
-            <a href="https://data.gov.lt" target="_blank" rel="noopener noreferrer">data.gov.lt ${renderExternalArrowSvg()}</a>
+            <a href="https://data.gov.lt" target="_blank" rel="noopener noreferrer">data.gov.lt ${renderExternalArrowSvg()}</a> ·
+            <a href="https://data.europa.eu" target="_blank" rel="noopener noreferrer">data.europa.eu ${renderExternalArrowSvg()}</a> ·
+            <a href="https://schema.org" target="_blank" rel="noopener noreferrer">schema.org ${renderExternalArrowSvg()}</a> ·
+            <a href="https://www.w3.org/WAI/standards-guidelines/wcag/" target="_blank" rel="noopener noreferrer">W3C WCAG ${renderExternalArrowSvg()}</a>
           </p>
         </div>
       </section>`;
     })()}
+
+    <dialog id="hero-video-modal" class="video-modal" aria-labelledby="hero-video-modal-title">
+      <div class="video-modal__dialog">
+        <div class="video-modal__header">
+          <p id="hero-video-modal-title" role="heading" aria-level="2" class="video-modal__title">${escapeHtml(t(lang, 'info.videoHeading'))}</p>
+          <button type="button" id="hero-video-modal-close" class="video-modal__close" data-video-modal-close aria-label="${escapeHtml(t(lang, 'common.close'))}" title="${escapeHtml(t(lang, 'common.close'))}">${renderCloseSvg()}</button>
+        </div>
+        <div class="video-modal__player-wrap">
+          <video id="hero-video-player" class="video-modal__video" controls playsinline preload="none" poster="${escapeHtml(activeTheme.assets.busHero)}" aria-label="${escapeHtml(t(lang, 'info.videoHeading'))}">
+            <source src="/media/vrap-explainer-lt.mp4" type="video/mp4">
+            <track kind="captions" srclang="lt" label="Lietuvių" src="/media/vrap-explainer-lt.vtt">
+            <track kind="subtitles" srclang="en" label="English" src="/media/vrap-explainer-en.vtt">
+          </video>
+        </div>
+        <div class="video-modal__footer">
+          <p class="muted-note video-modal__caption">${escapeHtml(t(lang, 'info.videoCaption'))}</p>
+          <div class="video-modal__actions">
+            <button
+              type="button"
+              id="hero-video-cc-toggle"
+              class="btn btn--secondary btn--sm btn-cc"
+              data-video-cc-toggle="hero-video-player"
+              data-lang="${escapeHtml(lang)}"
+              data-label-show="${escapeHtml(t(lang, 'info.captionsShow'))}"
+              data-label-hide="${escapeHtml(t(lang, 'info.captionsHide'))}"
+              aria-pressed="false"
+            >${escapeHtml(t(lang, 'info.captionsShow'))}</button>
+            <a class="btn btn--secondary btn--sm" href="/media/vrap-explainer-lt.mp4" target="_blank" rel="noopener noreferrer">${escapeHtml(t(lang, 'info.videoOpenNewTab'))} ${renderExternalArrowSvg()}</a>
+            <button type="button" class="btn btn--ghost btn--sm" data-video-modal-close>${escapeHtml(t(lang, 'common.close'))}</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
   </div>`;
 }

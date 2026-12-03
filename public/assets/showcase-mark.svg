@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192" role="img" aria-label="vrap.mpro.site">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0E4D44"/>
+      <stop offset="100%" stop-color="#08362F"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="176" height="176" rx="40" fill="url(#bg)"/>
+  <!-- Subtle route arc -->
+  <path d="M36 142 C68 156, 124 156, 156 142" fill="none" stroke="#F59E0B" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="44" cy="144" r="5" fill="#FDE68A"/>
+  <circle cx="148" cy="144" r="5" fill="#FFFFFF"/>
+  <!-- Minimalist white & dark panoramic electric transit bus silhouette -->
+  <rect x="46" y="34" width="100" height="92" rx="18" fill="#FFFFFF"/>
+  <rect x="74" y="25" width="44" height="9" rx="4.5" fill="#E2E8F0"/>
+  <!-- Glossy black wrap-around windshield -->
+  <rect x="54" y="46" width="84" height="44" rx="10" fill="#0F172A"/>
+  <!-- Subtle reflection sheen -->
+  <path d="M62 52 L82 52 L68 84 L58 84 Z" fill="#FFFFFF" opacity="0.14"/>
+  <!-- Vertical stacked LED headlights -->
+  <rect x="55" y="100" width="9" height="14" rx="4" fill="#F59E0B"/>
+  <rect x="128" y="100" width="9" height="14" rx="4" fill="#F59E0B"/>
+  <!-- Clean neutral grille divider (zero third-party emblems) -->
+  <rect x="78" y="104" width="36" height="6" rx="3" fill="#0E4D44"/>
+  <!-- Wheels -->
+  <rect x="54" y="124" width="16" height="9" rx="4" fill="#0F172A"/>
+  <rect x="122" y="124" width="16" height="9" rx="4" fill="#0F172A"/>
+</svg>

@@ -4,3 +4,7 @@ data/raw/
 .env
 *.log
 .DS_Store
+
+.env.example
+.tmp/
+*.previd-mark.json

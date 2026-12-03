@@ -567,11 +567,30 @@ export function createApiRouter(db, opts = {}) {
       jarEntities: db.prepare('SELECT COUNT(*) AS c FROM jar_entities').get().c,
       legacyCharts: db.prepare('SELECT COUNT(*) AS c FROM vrap_legacy_charts').get().c,
     };
+    let dataUpdatedAt = '';
+    try {
+      const syncRow = db.prepare('SELECT MAX(started_at) AS d FROM sync_runs').get();
+      const annRow = db.prepare('SELECT MAX(updated_at) AS d FROM announcements').get();
+      const pageRow = db.prepare('SELECT MAX(updated_at) AS d FROM site_pages').get();
+      const dates = [syncRow?.d, annRow?.d, pageRow?.d]
+        .filter((d) => /^\d{4}-\d{2}-\d{2}/.test(String(d || '')))
+        .map((d) => String(d).slice(0, 10))
+        .sort();
+      if (dates.length > 0) dataUpdatedAt = dates[dates.length - 1];
+    } catch {
+      // ignore fallback
+    }
+    if (!dataUpdatedAt) dataUpdatedAt = new Date().toISOString().slice(0, 10);
+    const runtimeEnv = opts.env || process.env;
+    const dataRefreshCadence =
+      String(runtimeEnv.VRAP_DATA_REFRESH_CADENCE || '').trim().toLowerCase() === 'daily' ? 'daily' : 'periodic';
     return res.status(200).json({
       ok: true,
       status: 'ok',
       emergency,
       counts,
+      dataUpdatedAt,
+      dataRefreshCadence,
       timestamp: new Date().toISOString(),
     });
   });

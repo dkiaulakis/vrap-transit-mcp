@@ -679,6 +679,11 @@
         createSvgNode('line', { x1: 18, y1: 6, x2: 6, y2: 18 }),
         createSvgNode('line', { x1: 6, y1: 6, x2: 18, y2: 18 }),
       );
+    } else if (kind === 'arrow-right') {
+      svg.append(
+        createSvgNode('line', { x1: 5, y1: 12, x2: 19, y2: 12 }),
+        createSvgNode('polyline', { points: '12 5 19 12 12 19' }),
+      );
     }
     return svg;
   }
@@ -1942,12 +1947,17 @@
   }
 
   if (toggleMapBtn && mapShell) {
+    mapShell.addEventListener('beforematch', () => {
+      if (mapShell.hidden) {
+        openContextMap();
+      }
+    });
     toggleMapBtn.addEventListener('click', () => {
       if (mapShell.hidden) {
         openContextMap();
       } else {
         setMapExpanded(false);
-        mapShell.hidden = true;
+        mapShell.setAttribute('hidden', 'until-found');
         toggleMapBtn.setAttribute('aria-expanded', 'false');
         toggleMapBtn.textContent = tr('mapToggleShow', 'Show map');
       }
@@ -1956,7 +1966,7 @@
   if (hideMapBtn && mapShell) {
     hideMapBtn.addEventListener('click', () => {
       setMapExpanded(false);
-      mapShell.hidden = true;
+      mapShell.setAttribute('hidden', 'until-found');
       if (toggleMapBtn) {
         toggleMapBtn.setAttribute('aria-expanded', 'false');
         toggleMapBtn.textContent = tr('mapToggleShow', 'Show map');
@@ -2732,7 +2742,7 @@
     } catch {
       storedPref = null;
     }
-    let snowEnabled = storedPref !== null ? storedPref === '1' : true;
+    let snowEnabled = storedPref !== null ? storedPref === '1' : !reduceMotion;
     const speedFactor = reduceMotion ? 0.45 : 1;
     let rafId = 0;
     const flakes = [];
@@ -2855,7 +2865,11 @@
         updateSnowState();
       });
     }
-    updateSnowState();
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => updateSnowState(), { timeout: 600 });
+    } else {
+      window.setTimeout(updateSnowState, 250);
+    }
   }
 
   // 12. Interactive miniature winter bus toast
@@ -2898,8 +2912,15 @@
     }
     recentBar.appendChild(el('span', 'quick-routes__label', `${tr('recentSearches', 'Recent searches')}:`));
     for (const item of list) {
-      const btn = el('button', 'quick-route-chip', `${item.from} → ${item.to}`);
+      const btn = el('button', 'quick-route-chip');
       btn.type = 'button';
+      btn.setAttribute('translate', 'no');
+      btn.lang = 'lt';
+      btn.append(
+        document.createTextNode(`${item.from} `),
+        createMapIconSvg('arrow-right', 'ui-icon'),
+        document.createTextNode(` ${item.to}`),
+      );
       btn.addEventListener('click', () => {
         fromInput.value = item.from;
         if (fromIdInput) fromIdInput.value = item.fromId || '';
@@ -2981,10 +3002,12 @@
           return;
         }
         const ticket = data.ticket || {};
-        const delivered = ticket.emailStatus === 'sent' || ticket.emailStatus === 'redirected';
-        const statusMsg = delivered
-          ? (pageData?.i18n?.emailSentNote || '')
-          : (pageData?.i18n?.emailFallbackNote || '');
+        const statusMsg =
+          ticket.emailStatus === 'sent'
+            ? (pageData?.i18n?.emailSentNote || '')
+            : ticket.emailStatus === 'redirected'
+              ? (pageData?.i18n?.emailRedirectedNote || pageData?.i18n?.emailFallbackNote || '')
+              : (pageData?.i18n?.emailFallbackNote || '');
         const mailtoSubject = `VRAP Radiniai ${ticket.refCode || ''} (${ticket.itemCategory || ''}, ${ticket.lostDate || ''})`;
         const mailtoBody = [
           `Ref: ${ticket.refCode || ''}`,
@@ -3173,4 +3196,193 @@
       deferredInstallPrompt = null;
     });
   }
+
+  // Video caption controls: strictly OFF by default, localized visible toggle on player bar
+  function disableAllTextTracks(video) {
+    if (!video || !video.textTracks) return;
+    const tracks = video.textTracks;
+    for (let i = 0; i < tracks.length; i += 1) {
+      if (tracks[i].mode !== 'disabled') {
+        tracks[i].mode = 'disabled';
+      }
+    }
+  }
+
+  function syncCaptionToggleButton(btn, video) {
+    if (!btn || !video) return;
+    const tracks = video.textTracks || [];
+    let isShowing = false;
+    for (let i = 0; i < tracks.length; i += 1) {
+      if (tracks[i].mode === 'showing') {
+        isShowing = true;
+        break;
+      }
+    }
+    btn.setAttribute('aria-pressed', isShowing ? 'true' : 'false');
+    btn.textContent = isShowing
+      ? (btn.dataset.labelHide || 'Hide captions')
+      : (btn.dataset.labelShow || 'Captions (CC)');
+  }
+
+  function initVideoCaptionsToggle() {
+    const buttons = document.querySelectorAll('[data-video-cc-toggle]');
+    buttons.forEach((btn) => {
+      const targetId = btn.dataset.videoCcToggle;
+      const video = targetId ? document.getElementById(targetId) : null;
+      if (!video) return;
+
+      const enforceDefaultOff = () => {
+        if (video.dataset.ccUserToggled !== '1') {
+          disableAllTextTracks(video);
+        }
+        syncCaptionToggleButton(btn, video);
+      };
+
+      enforceDefaultOff();
+      video.addEventListener('loadedmetadata', enforceDefaultOff);
+
+      if (video.textTracks && typeof video.textTracks.addEventListener === 'function') {
+        video.textTracks.addEventListener('addtrack', enforceDefaultOff);
+        video.textTracks.addEventListener('change', () => syncCaptionToggleButton(btn, video));
+      }
+
+      btn.addEventListener('click', () => {
+        const tracks = video.textTracks || [];
+        if (tracks.length === 0) return;
+
+        video.dataset.ccUserToggled = '1';
+        let currentlyShowing = false;
+        for (let i = 0; i < tracks.length; i += 1) {
+          if (tracks[i].mode === 'showing') {
+            currentlyShowing = true;
+            break;
+          }
+        }
+
+        if (currentlyShowing) {
+          disableAllTextTracks(video);
+        } else {
+          const preferredLang = (btn.dataset.lang || 'lt') === 'lt' ? 'lt' : 'en';
+          let picked = null;
+          for (let i = 0; i < tracks.length; i += 1) {
+            if (tracks[i].language === preferredLang) {
+              picked = tracks[i];
+              break;
+            }
+          }
+          if (!picked) picked = tracks[0];
+          for (let i = 0; i < tracks.length; i += 1) {
+            tracks[i].mode = tracks[i] === picked ? 'showing' : 'disabled';
+          }
+        }
+
+        syncCaptionToggleButton(btn, video);
+      });
+    });
+  }
+
+  initVideoCaptionsToggle();
+
+  // Homepage Zhongtong V7 bus hero link -> accessible <dialog> video modal with lazy load & autoplay
+  (function initHeroVideoModal() {
+    const trigger = document.getElementById('hero-video-trigger');
+    const modal = document.getElementById('hero-video-modal');
+    const video = document.getElementById('hero-video-player');
+    const closeBtn = document.getElementById('hero-video-modal-close');
+    const ccBtn = document.getElementById('hero-video-cc-toggle');
+    if (!trigger || !modal || !video) return;
+
+    function isModalOpen() {
+      return Boolean(modal.open || modal.hasAttribute('open'));
+    }
+
+    function ensureVideoLoaded() {
+      if (video.dataset.loaded === '1') return;
+      video.preload = 'auto';
+      video.dataset.loaded = '1';
+      if (typeof video.load === 'function') {
+        video.load();
+      }
+      if (video.dataset.ccUserToggled !== '1') {
+        disableAllTextTracks(video);
+        syncCaptionToggleButton(ccBtn, video);
+      }
+    }
+
+    function openVideoModal() {
+      if (!isModalOpen()) {
+        if (typeof modal.showModal === 'function') {
+          modal.showModal();
+        } else {
+          modal.setAttribute('open', '');
+        }
+      }
+      document.body.classList.add('has-video-modal');
+      ensureVideoLoaded();
+      if (video.dataset.ccUserToggled !== '1') {
+        disableAllTextTracks(video);
+        syncCaptionToggleButton(ccBtn, video);
+      }
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((err) => {
+          if (!isModalOpen() || (err && err.name === 'AbortError')) return;
+          video.muted = true;
+          if (isModalOpen()) video.play().catch(() => {});
+        });
+      }
+      if (closeBtn) closeBtn.focus();
+    }
+
+    function closeVideoModal() {
+      if (!isModalOpen()) return;
+      if (typeof modal.close === 'function' && modal.open) {
+        modal.close();
+      } else {
+        modal.removeAttribute('open');
+      }
+      document.body.classList.remove('has-video-modal');
+      try {
+        video.pause();
+        video.currentTime = 0;
+      } catch {
+        // ignore media state errors
+      }
+      trigger.focus();
+    }
+
+    trigger.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      openVideoModal();
+    });
+    trigger.addEventListener('keydown', (ev) => {
+      if (ev.key === ' ') {
+        ev.preventDefault();
+        openVideoModal();
+      }
+    });
+
+    modal.querySelectorAll('[data-video-modal-close]').forEach((el) => {
+      el.addEventListener('click', () => closeVideoModal());
+    });
+
+    modal.addEventListener('click', (ev) => {
+      if (ev.target === modal) {
+        closeVideoModal();
+      }
+    });
+
+    modal.addEventListener('cancel', (ev) => {
+      ev.preventDefault();
+      closeVideoModal();
+    });
+
+    document.addEventListener('keydown', (ev) => {
+      if (!isModalOpen()) return;
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeVideoModal();
+      }
+    });
+  })();
 })();

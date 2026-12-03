@@ -26,6 +26,14 @@ const OFFICE_WINDOWS = [
 
 const REF_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+const PrivacyConsentSchema = z
+  .union([z.boolean(), z.string(), z.number()])
+  .optional()
+  .refine(
+    (val) => val === true || val === 1 || /^(?:1|true|on|yes)$/i.test(String(val ?? '').trim()),
+    { message: 'Privacy policy acknowledgment (privacyConsent) is required' },
+  );
+
 const LostFoundPayloadSchema = z
   .object({
     itemCategory: z.string().trim().min(1).max(80),
@@ -44,6 +52,7 @@ const LostFoundPayloadSchema = z
       .optional()
       .or(z.literal(''))
       .nullable(),
+    privacyConsent: PrivacyConsentSchema,
     lang: z.string().trim().min(2).max(10).optional().default('lt')
   })
   .refine(
@@ -155,10 +164,35 @@ function hashClientIp(ip) {
 }
 
 /**
+ * Purge passenger contact PII and IP hashes from Lost & Found rows older than retentionDays (default 14 days)
+ * to uphold GDPR Art. 5(1)(e) storage limitation while preserving anonymized aggregate counts/ref status.
+ */
+export function purgeExpiredLostFoundPii(db, retentionDays = 14) {
+  const days = Math.max(1, Number.parseInt(String(retentionDays), 10) || 14);
+  const res = db
+    .prepare(
+      `UPDATE lost_found_tickets
+       SET contact_name = NULL,
+           contact_phone = NULL,
+           contact_email = NULL,
+           client_ip_hash = NULL
+       WHERE created_at < datetime('now', '-' || ? || ' days')
+         AND (contact_name IS NOT NULL OR contact_phone IS NOT NULL OR contact_email IS NOT NULL OR client_ip_hash IS NOT NULL)`,
+    )
+    .run(days);
+  return Number(res?.changes || 0);
+}
+
+/**
  * Validate and persist a new Lost & Found ticket with a unique VRAP-LF-XXXXXX ref code.
  * Deduplicates identical submissions within a 15-minute window to protect both DB and inbox.
  */
 export function createLostFoundTicket(db, payload, opts = {}) {
+  try {
+    purgeExpiredLostFoundPii(db, 14);
+  } catch {
+    // non-fatal on read-only DB during tests
+  }
   const parsed = LostFoundPayloadSchema.parse(payload);
   const payloadHash = computePayloadHash(parsed);
 

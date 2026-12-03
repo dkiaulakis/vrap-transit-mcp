@@ -381,7 +381,7 @@ test('Mobile 375x812 & 360x780: compact scan-first journey cards, results before
         detailsExists: Boolean(details),
         detailsOpen: details ? details.open : true,
         legHeight: legList ? Math.round(legList.getBoundingClientRect().height) : 9999,
-        mapHidden: mapShell ? mapShell.hidden : false,
+        mapHidden: mapShell ? Boolean(mapShell.hidden) : false,
         nearbyExists: Boolean(nearbyDetails),
         nearbyOpen: nearbyDetails ? nearbyDetails.open : true,
       };
@@ -866,4 +866,156 @@ test('Mobile 375x812: result cards expose 1-tap Map icon, hide helper bloat, dec
   assert.equal(mapState.boardActive, true, 'Tapping card map button should highlight #map-focus-board');
 
   await ctx.close();
+});
+
+test('Homepage winter bus hero trigger opens video modal, lazy-loads + auto-plays video on click, and closes easily across mobile & desktop', {
+  skip: playwright ? false : 'playwright not installed',
+  timeout: 120000,
+}, async (t) => {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  initSchema(db);
+  seedAlerts(db, 1);
+  seedCompactJourneyDb(db);
+  const app = createApp(db, { baseUrl: 'http://127.0.0.1' });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve({ server: s, baseUrl: `http://127.0.0.1:${s.address().port}` }));
+  });
+  const browser = await playwright.chromium.launch();
+  t.after(async () => {
+    await browser.close();
+    srv.server.close();
+    db.close();
+  });
+
+  for (const vp of [
+    { name: 'mobile-375', viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true },
+    { name: 'desktop-1280', viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false },
+  ]) {
+    const ctx = await browser.newContext({
+      userAgent: vp.isMobile ? ANDROID_UA : undefined,
+      viewport: vp.viewport,
+      deviceScaleFactor: vp.isMobile ? 2 : 1,
+      isMobile: vp.isMobile,
+      hasTouch: vp.hasTouch,
+    });
+    const page = await ctx.newPage();
+    await page.goto(`${srv.baseUrl}/lt/`, { waitUntil: 'networkidle' });
+
+    const initial = await page.evaluate(() => {
+      const trigger = document.getElementById('hero-video-trigger');
+      const badge = document.querySelector('.hero-art-card__play-badge');
+      const modal = document.getElementById('hero-video-modal');
+      const video = document.getElementById('hero-video-player');
+      const ccBtn = document.getElementById('hero-video-cc-toggle');
+      const tRect = trigger.getBoundingClientRect();
+      const bRect = badge.getBoundingClientRect();
+      const tCx = tRect.left + tRect.width / 2;
+      const tCy = tRect.top + tRect.height / 2;
+      const bCx = bRect.left + bRect.width / 2;
+      const bCy = bRect.top + bRect.height / 2;
+      return {
+        modalOpen: Boolean(modal.open || modal.hasAttribute('open')),
+        preload: video.getAttribute('preload'),
+        initialSources: video.querySelectorAll('source').length,
+        defaultTracks: video.querySelectorAll('track[default]').length,
+        allTracksDisabled: [...(video.textTracks || [])].every((tr) => tr.mode === 'disabled'),
+        ccPressed: ccBtn ? ccBtn.getAttribute('aria-pressed') : null,
+        badgeBg: getComputedStyle(badge).backgroundColor,
+        centerDx: Math.abs(tCx - bCx),
+        centerDy: Math.abs(tCy - bCy),
+        badgeVisible: bRect.width >= 44 && bRect.height >= 44,
+        fromInputBottom: Math.round(document.getElementById('from-input').getBoundingClientRect().bottom),
+      };
+    });
+
+    assert.equal(initial.modalOpen, false, `${vp.name}: modal must start closed`);
+    assert.equal(initial.preload, 'none', `${vp.name}: video must not preload before click`);
+    assert.equal(initial.initialSources, 1, `${vp.name}: video should declare static lazy source`);
+    assert.equal(initial.defaultTracks, 0, `${vp.name}: no caption track may carry default attribute`);
+    assert.equal(initial.allTracksDisabled, true, `${vp.name}: captions must start disabled`);
+    assert.equal(initial.ccPressed, 'false', `${vp.name}: CC toggle button must start unpressed`);
+    assert.equal(initial.badgeBg, 'rgba(255, 255, 255, 0.4)', `${vp.name}: expected 60% transparent white play button`);
+    assert.ok(initial.centerDx <= 2 && initial.centerDy <= 2, `${vp.name}: play badge off-center dx=${initial.centerDx} dy=${initial.centerDy}`);
+    assert.equal(initial.badgeVisible, true);
+    if (vp.isMobile) {
+      assert.ok(initial.fromInputBottom <= 812, `Mobile #from-input dropped below fold: ${initial.fromInputBottom}`);
+    }
+
+    // 1. Click hero bus image -> dialog opens, loads MP4, auto-plays with captions OFF
+    await page.click('#hero-video-trigger');
+    await page.waitForFunction(() => {
+      const m = document.getElementById('hero-video-modal');
+      const v = document.getElementById('hero-video-player');
+      return m && Boolean(m.open || m.hasAttribute('open')) && v && v.dataset.loaded === '1';
+    });
+    await page.waitForFunction(() => {
+      const v = document.getElementById('hero-video-player');
+      return v && (!v.paused || v.readyState >= 1);
+    }, null, { timeout: 10000 });
+
+    const opened = await page.evaluate(() => {
+      const m = document.getElementById('hero-video-modal');
+      const v = document.getElementById('hero-video-player');
+      const ccBtn = document.getElementById('hero-video-cc-toggle');
+      const src = v.querySelector('source')?.getAttribute('src') || '';
+      return {
+        modalOpen: Boolean(m.open || m.hasAttribute('open')),
+        src,
+        trackCount: v.querySelectorAll('track').length,
+        anyTrackShowing: [...(v.textTracks || [])].some((tr) => tr.mode === 'showing'),
+        ccPressed: ccBtn.getAttribute('aria-pressed'),
+        preload: v.preload,
+        paused: v.paused,
+        readyState: v.readyState,
+      };
+    });
+    assert.equal(opened.modalOpen, true);
+    assert.equal(opened.src, '/media/vrap-explainer-lt.mp4');
+    assert.equal(opened.trackCount, 2);
+    assert.equal(opened.anyTrackShowing, false, `${vp.name}: captions must remain OFF on play until user clicks CC`);
+    assert.equal(opened.ccPressed, 'false');
+    assert.equal(opened.preload, 'auto');
+    assert.ok(!opened.paused || opened.readyState >= 1, `${vp.name}: video should auto-play/load on click`);
+
+    // 2. Toggle captions ON via visible localized CC button, then OFF again
+    await page.click('#hero-video-cc-toggle');
+    const captionsOn = await page.evaluate(() => {
+      const v = document.getElementById('hero-video-player');
+      const ccBtn = document.getElementById('hero-video-cc-toggle');
+      const showing = [...(v.textTracks || [])].filter((tr) => tr.mode === 'showing').map((tr) => tr.language);
+      return { showing, pressed: ccBtn.getAttribute('aria-pressed') };
+    });
+    assert.deepEqual(captionsOn.showing, ['lt']);
+    assert.equal(captionsOn.pressed, 'true');
+
+    await page.click('#hero-video-cc-toggle');
+    const captionsOff = await page.evaluate(() => {
+      const v = document.getElementById('hero-video-player');
+      const ccBtn = document.getElementById('hero-video-cc-toggle');
+      const showing = [...(v.textTracks || [])].filter((tr) => tr.mode === 'showing');
+      return { showingCount: showing.length, pressed: ccBtn.getAttribute('aria-pressed') };
+    });
+    assert.equal(captionsOff.showingCount, 0);
+    assert.equal(captionsOff.pressed, 'false');
+
+    // Easy closure 1: Escape key
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => Boolean(document.getElementById('hero-video-modal').open)), false);
+    assert.equal(await page.evaluate(() => document.getElementById('hero-video-player').paused), true);
+
+    // Easy closure 2: close button (×)
+    await page.click('#hero-video-trigger');
+    assert.equal(await page.evaluate(() => Boolean(document.getElementById('hero-video-modal').open)), true);
+    await page.click('#hero-video-modal-close');
+    assert.equal(await page.evaluate(() => Boolean(document.getElementById('hero-video-modal').open)), false);
+
+    // Easy closure 3: backdrop click outside dialog card
+    await page.click('#hero-video-trigger');
+    assert.equal(await page.evaluate(() => Boolean(document.getElementById('hero-video-modal').open)), true);
+    await page.mouse.click(5, 5);
+    assert.equal(await page.evaluate(() => Boolean(document.getElementById('hero-video-modal').open)), false);
+
+    await ctx.close();
+  }
 });

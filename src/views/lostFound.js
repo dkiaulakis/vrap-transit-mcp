@@ -1,6 +1,7 @@
 import { t } from '../i18n/index.js';
 import { buildLostFoundMailtoHref } from '../services/lostFoundService.js';
 import { DEFAULT_SHIELD_CONFIG } from '../services/formSpamShield.js';
+import { resolveTheme } from '../themes/registry.js';
 import { escapeHtml } from './helpers.js';
 
 const ITEM_CATEGORIES = ['phone', 'wallet', 'keys', 'bag', 'documents', 'umbrella', 'clothing', 'other'];
@@ -18,13 +19,20 @@ export function renderLostFoundPage({
   formToken = '',
   formLoadedAt = '',
   isReadonly = false,
+  emailMode = 'record',
+  emailRedirectTo = 'darius@kiaulakis.lt',
+  theme = null,
 }) {
+  const activeTheme = theme || resolveTheme();
   const dispatchOpen = availability?.dispatch?.openNow;
   const officeOpen = availability?.office?.openNow;
 
-  const emailDelivered =
-    submittedTicket &&
-    (submittedTicket.emailStatus === 'sent' || submittedTicket.emailStatus === 'redirected');
+  const emailNoteKey =
+    submittedTicket?.emailStatus === 'sent'
+      ? 'lostFound.emailSentNote'
+      : submittedTicket?.emailStatus === 'redirected'
+        ? 'lostFound.emailRedirectedNote'
+        : 'lostFound.emailFallbackNote';
   const mailtoHref = submittedTicket ? buildLostFoundMailtoHref(submittedTicket, lang) : '';
 
   const submittedCard = submittedTicket
@@ -32,10 +40,14 @@ export function renderLostFoundPage({
         <h2>${escapeHtml(t(lang, 'lostFound.submittedTitle'))}</h2>
         <p><strong>${escapeHtml(t(lang, 'lostFound.ticketCodeLabel'))}:</strong> <code class="ref-code-pill">${escapeHtml(submittedTicket.refCode)}</code></p>
         <p>${escapeHtml(t(lang, 'lostFound.submittedNextSteps'))}</p>
-        <p class="muted-note lf-email-status-note">${escapeHtml(t(lang, emailDelivered ? 'lostFound.emailSentNote' : 'lostFound.emailFallbackNote'))}</p>
+        <p class="muted-note lf-email-status-note">${escapeHtml(t(lang, emailNoteKey, { email: emailRedirectTo }))}</p>
         <p class="lf-mailto-wrap"><a class="btn btn--secondary" href="${escapeHtml(mailtoHref)}">${escapeHtml(t(lang, 'lostFound.sendEmailCopyBtn'))}</a></p>
       </div>`
     : '<div class="card notice-box notice-box--success" id="lf-submit-result" role="status" hidden></div>';
+
+  const showcaseNoticeHtml = `<div class="card notice-box lf-showcase-notice" role="note">
+    <p>${escapeHtml(t(lang, emailMode === 'redirect' ? 'lostFound.showcaseRedirectNotice' : emailMode === 'live' ? 'lostFound.showcaseRedirectNotice' : 'lostFound.showcaseRecordNotice', { email: emailRedirectTo }))}</p>
+  </div>`;
 
   const errorCard = submitError
     ? `<div class="card notice-box notice-box--error" id="lf-submit-error" role="alert"><p>${escapeHtml(submitError)}</p></div>`
@@ -72,7 +84,7 @@ export function renderLostFoundPage({
         <p class="muted-note"><strong>${escapeHtml(t(lang, 'info.adminAddress'))}:</strong> Bažnyčios g. 21, Nemenčinė</p>
       </div>
       <div class="lf-hero-card__art">
-        <img src="/assets/winter-lost-found.webp" alt="${escapeHtml(t(lang, 'lostFound.artAlt'))}" width="800" height="447" loading="eager">
+        <img src="${escapeHtml(activeTheme.assets.lostFound)}" alt="${escapeHtml(t(lang, 'lostFound.artAlt'))}" width="800" height="447" loading="eager">
       </div>
     </section>
 
@@ -108,6 +120,7 @@ export function renderLostFoundPage({
     <div class="lf-grid">
       <section class="card">
         <h2>${escapeHtml(t(lang, 'lostFound.formTitle'))}</h2>
+        ${showcaseNoticeHtml}
         ${submittedCard}
         ${errorCard}
         <form id="lost-found-form" class="stack-form" action="/${escapeHtml(lang)}/lost-found" method="post">
@@ -171,6 +184,13 @@ export function renderLostFoundPage({
             <input id="lf-company-website" type="url" name="${escapeHtml(DEFAULT_SHIELD_CONFIG.honeypotName)}" value="" tabindex="-1" autocomplete="new-password" data-wb-shield="honeypot">
             <input id="lf-form-token" type="hidden" name="${escapeHtml(DEFAULT_SHIELD_CONFIG.tokenName)}" value="${escapeHtml(formToken)}" data-wb-shield="token">
             <input id="lf-form-loaded-at" type="hidden" name="${escapeHtml(DEFAULT_SHIELD_CONFIG.timestampName)}" value="${escapeHtml(formLoadedAt)}" data-wb-shield="ts">
+          </div>
+
+          <div class="field-group lf-consent-row">
+            <label class="checkbox-label" for="lf-privacy-consent">
+              <input type="checkbox" id="lf-privacy-consent" name="privacyConsent" value="yes" required>
+              <span>${escapeHtml(t(lang, 'lostFound.privacyConsentLabel', { email: emailRedirectTo }))} (<a href="/${escapeHtml(lang)}/privacy">${escapeHtml(t(lang, 'footer.privacyLink'))}</a>)</span>
+            </label>
           </div>
 
           <button type="submit" class="btn btn--primary btn--lg"${isReadonly ? ' disabled' : ''}>${escapeHtml(t(lang, 'lostFound.submitBtn'))}</button>
